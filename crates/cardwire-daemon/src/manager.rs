@@ -8,6 +8,7 @@ use crate::{
     tasks,
     whitelist::ALLOWED_PROGRAMS,
 };
+use arc_swap::ArcSwap;
 use cardwire_config::{
     config::CardwireConfig,
     sql::CardwireDatabase,
@@ -44,7 +45,8 @@ impl DaemonManager {
         let mode_state: Arc<RwLock<CardwireModeState>> = Arc::new(RwLock::new(mode_state));
 
         let user_config: CardwireConfig = CardwireConfig::build()?;
-        let user_config = Arc::new(RwLock::new(user_config));
+
+        let user_config = Arc::new(ArcSwap::from(Arc::new(user_config)));
 
         let gpu_state: CardwireGpuState = CardwireGpuState::build()?;
         let gpu_state: Arc<RwLock<CardwireGpuState>> = Arc::new(RwLock::new(gpu_state));
@@ -167,7 +169,7 @@ impl DaemonManager {
     async fn set_nvidia_setting(&self) -> Result<()> {
         // Get lock on ebpf-blocker
         let mut blocker = self.inner.blocker.write().await;
-        let config = self.inner.config.read().await;
+        let config = self.inner.config.load();
         blocker
             .set_ebpf_setting(
                 EbpfSettings::ExperimentalNvidia,

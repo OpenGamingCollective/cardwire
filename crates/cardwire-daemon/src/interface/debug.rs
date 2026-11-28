@@ -1,4 +1,5 @@
 use crate::{interface::SwitcherooInterface, tasks::watch_power_state};
+use arc_swap::ArcSwapAny;
 use cardwire_config::{
     config::CardwireConfig,
     state::{CardwireGpuState, CardwireModeState},
@@ -33,7 +34,7 @@ pub struct DebugInterface {
     pub mode_interface: ModeInterface,
     pub gpu_state: Arc<RwLock<CardwireGpuState>>,
     pub gpu_list: Arc<RwLock<BTreeMap<usize, Arc<GpuInterface>>>>,
-    pub config: Arc<RwLock<CardwireConfig>>,
+    pub config: Arc<ArcSwapAny<Arc<CardwireConfig>>>,
     pub blocker: Arc<RwLock<EbpfBlocker>>,
     pub pci_list: Arc<RwLock<BTreeMap<String, PciDevice>>>,
     pub object_server: Option<zbus::ObjectServer>,
