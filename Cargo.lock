@@ -818,6 +818,7 @@ name = "cardwire-daemon"
 version = "0.13.0-alpha.1"
 dependencies = [
  "anyhow",
+ "arc-swap",
  "aya",
  "aya-log",
  "cardwire-config",

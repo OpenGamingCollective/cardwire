@@ -3,6 +3,7 @@ use crate::interface::{DaemonContext, GpuInterface, SwitcherooInterface};
 
 use anyhow::Result;
 
+use arc_swap::ArcSwapAny;
 use aya::maps::Array as AyaArray;
 use cardwire_config::{
     config::CardwireConfig,
@@ -32,7 +33,7 @@ pub struct ModeInterface {
     mode_state: Arc<RwLock<CardwireModeState>>,
     gpu_state: Arc<RwLock<CardwireGpuState>>,
     gpu_list: Arc<RwLock<BTreeMap<usize, Arc<GpuInterface>>>>,
-    config: Arc<RwLock<CardwireConfig>>,
+    config: Arc<ArcSwapAny<Arc<CardwireConfig>>>,
     mode_map: Arc<Mutex<AyaArray<aya::maps::MapData, u8>>>,
     // Mutex to serialize mode transitions
     transition: Arc<Mutex<()>>,
@@ -194,7 +195,7 @@ impl ModeInterface {
                     error!("{}", error_message);
                     return Err(fdo::Error::NotSupported(error_message));
                 }
-                let config = self.config.read().await;
+                let config = self.config.load();
                 let restore_states = config.global_settings.restore_gpu_states;
                 drop(config);
                 let gpu_state = self.gpu_state.read().await;
