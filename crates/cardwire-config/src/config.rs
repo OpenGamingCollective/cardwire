@@ -9,7 +9,7 @@ use std::{
 
 use crate::{CONFIG_PATH, errors::Result};
 
-#[derive(Debug, Deserialize, Serialize, Default)]
+#[derive(Debug, Deserialize, Serialize, Default, Clone)]
 #[serde(default)]
 pub struct CardwireConfig {
     pub global_settings: Settings,
@@ -109,7 +109,7 @@ impl CardwireConfig {
     }
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct Settings {
     pub restore_gpu_states: bool,
     pub switch_on_display: bool,
@@ -126,7 +126,7 @@ impl Default for Settings {
     }
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct BatteryAutoSwitch {
     pub enabled: bool,
     pub ac_mode: Modes,
@@ -143,7 +143,7 @@ impl Default for BatteryAutoSwitch {
     }
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct ExperimentalFeatures {
     pub advanced_nvidia_blocking: bool,
     pub fake_drm_uevent: bool,
@@ -160,7 +160,7 @@ impl Default for ExperimentalFeatures {
     }
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct Ebpf {
     pub enabled: bool,
 }
@@ -171,7 +171,7 @@ impl Default for Ebpf {
     }
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct SwitcherooControlShim {
     pub enabled: bool,
     pub cardwire_envs: bool,
@@ -188,7 +188,7 @@ impl Default for SwitcherooControlShim {
     }
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct InternalWhitelist {
     pub packages_managers: bool,
     pub vfio: bool,
