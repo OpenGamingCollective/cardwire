@@ -15,7 +15,10 @@ use cardwire_config::{
     state::{CardwireGpuState, CardwireModeState},
 };
 use cardwire_core::{
-    gpu::{enumerator::GpuEnumerator, env::compute_switcheroo_env},
+    gpu::{
+        enumerator::GpuEnumerator,
+        env::{EnvType, gpu_env},
+    },
     modes::types::Modes,
     pci::{self, models::PciDevice},
 };
@@ -79,13 +82,14 @@ impl DaemonManager {
             .filter(|(_, gpu)| gpu.is_available())
             .count();
         for (id, device) in gpu_list {
-            let gpu_env = compute_switcheroo_env(
+            let gpu_env = gpu_env(
                 gpu_count,
                 device.is_default(),
                 device.is_discrete(),
                 id as u32,
                 device.gpu_vendor(),
                 device.pci().pci_address(),
+                EnvType::All,
             );
             let gpu = GpuInterface::build(
                 id as u32,

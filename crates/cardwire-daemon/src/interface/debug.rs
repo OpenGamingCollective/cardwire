@@ -6,7 +6,9 @@ use cardwire_config::{
 };
 use cardwire_core::{
     gpu::{
-        enumerator::GpuEnumerator, env::compute_switcheroo_env, inode::exp_nvidia_inodes,
+        enumerator::GpuEnumerator,
+        env::{EnvType, gpu_env},
+        inode::exp_nvidia_inodes,
         models::GpuVendor,
     },
     modes::types::Modes,
@@ -172,13 +174,14 @@ impl DebugInterface {
                 .count();
 
             for (id, device) in new_gpu_list {
-                let gpu_env = compute_switcheroo_env(
+                let gpu_env = gpu_env(
                     gpu_count,
                     device.is_default(),
                     device.is_discrete(),
                     id as u32,
                     device.gpu_vendor(),
                     device.pci().pci_address(),
+                    EnvType::All,
                 );
 
                 let gpu = GpuInterface::build(

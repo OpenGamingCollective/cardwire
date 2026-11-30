@@ -4,7 +4,10 @@ use std::{
 };
 
 use cardwire_config::state::CardwireModeState;
-use cardwire_core::{gpu::env::compute_switcheroo_env, modes::types::Modes};
+use cardwire_core::{
+    gpu::env::{EnvType, gpu_env},
+    modes::types::Modes,
+};
 use futures::{StreamExt, stream};
 use log::warn;
 use tokio::sync::RwLock;
@@ -116,13 +119,14 @@ impl SwitcherooInterface {
             let name_str = Str::from(gpu.device.name());
             dict.insert("Name", OwnedVariant::from(name_str));
             // Env Vars
-            let env_vars = compute_switcheroo_env(
+            let env_vars = gpu_env(
                 gpu_count,
                 gpu.device.is_default(),
                 gpu.device.is_discrete(),
                 gpu.id,
                 gpu.device.gpu_vendor(),
                 gpu.device.pci().pci_address(),
+                EnvType::All,
             );
 
             let env_val = Variant::from(env_vars);
