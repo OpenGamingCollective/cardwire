@@ -75,6 +75,9 @@ jobs:
     permissions:
       contents: write  # action-gh-release publishes the release
     steps:
+      - name: Get date
+        id: date
+        run: echo "date=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
       - name: Download all artifacts
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v4.2.2
         with:
@@ -83,6 +86,8 @@ jobs:
       - name: Upload assets and publish release
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3  # v3.0.4
         with:
+          name: ${{ github.ref_name == 'vnightly' && format('Nightly {0}', steps.date.outputs.date) || github.ref_name }}
+          generate_release_notes: ${{ github.ref_name == 'vnightly' }}
           draft: true
           prerelease: ${{ github.ref_name == 'vnightly' }}
           files: |
