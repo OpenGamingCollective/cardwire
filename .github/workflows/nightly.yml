@@ -1,5 +1,5 @@
 ---
-name: publish nightly
+name: Publish Nightly
 on:
   schedule:
     - cron: '0 3 * * *'
