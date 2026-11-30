@@ -22,27 +22,29 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
+          ref: main
+          fetch-depth: 0
           persist-credentials: false
       - name: Compare main with nightly
         id: should_run
         run: |
-          if git rev-parse --verify --quiet origin/nightly >/dev/null; then
-            ahead=$(git rev-list --count origin/nightly..origin/main)
-          else
-            echo "nightly not found, treating as new commits"
-            ahead=1
-          fi
+          main_sha=$(git rev-parse origin/main)
+          nightly_sha=$(git rev-parse --verify --quiet origin/nightly || echo "none")
 
-          echo "main is $ahead commit(s) ahead of nightly"
+          echo "main:    $main_sha"
+          echo "nightly: $nightly_sha"
 
-          if [ "$ahead" -gt 0 ]; then
+          if [ "$main_sha" != "$nightly_sha" ]; then
             echo "should_run=true" >> "$GITHUB_OUTPUT"
           else
             echo "should_run=false" >> "$GITHUB_OUTPUT"
           fi
       - name: Sync nightly with main
-        if: steps.should_run.outputs.should_run
+        if: steps.should_run.outputs.should_run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |-
-          git push -f origin HEAD:refs/heads/nightly
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git push -f "$remote" HEAD:refs/heads/nightly
           git tag -f vnightly HEAD
-          git push -f origin refs/tags/vnightly
+          git push -f "$remote" refs/tags/vnightly
