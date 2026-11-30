@@ -4,10 +4,8 @@ use std::{
 };
 
 use cardwire_config::state::CardwireModeState;
-use cardwire_core::{
-    gpu::env::{compute_switcheroo_env, is_gpu_launchable},
-    modes::types::Modes,
-};
+use cardwire_core::{gpu::env::compute_switcheroo_env, modes::types::Modes};
+use futures::{StreamExt, stream};
 use log::warn;
 use tokio::sync::RwLock;
 use zbus::{OwnedVariant, Str, Variant, interface, object_server::SignalEmitter};
@@ -32,8 +30,7 @@ impl SwitcherooInterface {
         }
     }
 
-    /// Emit a PropertiesChanged signal for the three read-only properties, mirroring
-    /// upstream switcheroo-control's change notification on GPU list updates
+    /// Emit a PropertiesChanged signal on gpu change
     pub async fn emit_gpu_list_changed(&self) {
         let Some(emitter) = &self.signal_emitter.get() else {
             return;
@@ -43,9 +40,9 @@ impl SwitcherooInterface {
             let gpu_list = self.gpu_list.read().await;
             let mode = self.mode_state.read().await.mode();
             (
-                Self::has_dual_gpu_locked(&gpu_list, mode).await,
-                Self::num_gpus_locked(&gpu_list, mode).await,
-                Self::gpus_locked(&gpu_list, mode).await,
+                Self::internal_has_dual_gpus(&gpu_list, mode).await,
+                Self::internal_num_gpus(&gpu_list, mode).await,
+                Self::internal_gpus(&gpu_list, mode).await,
             )
         };
 
@@ -74,50 +71,45 @@ impl SwitcherooInterface {
         }
     }
 
-    /// true if exactly two GPUs are visible, see has_dual_gpu(). A GPU is visible when it is
-    /// available, or blocked in Smart mode
-    async fn has_dual_gpu_locked(
+    /// true if exactly two GPUs are visible, see has_dual_gpu()
+    async fn internal_has_dual_gpus(
         gpu_list: &BTreeMap<usize, Arc<GpuInterface>>,
         mode: Modes,
     ) -> bool {
-        Self::num_gpus_locked(gpu_list, mode).await == 2
+        Self::internal_num_gpus(gpu_list, mode).await == 2
     }
 
-    /// number of visible GPUs, excluding blocked ones outside of Smart mode, see num_gpus()
-    async fn num_gpus_locked(gpu_list: &BTreeMap<usize, Arc<GpuInterface>>, mode: Modes) -> u32 {
-        let mut count = 0;
-        for gpu in gpu_list.values() {
-            if is_gpu_launchable(
-                gpu.device.is_available(),
-                gpu.gpu_blocked().await.unwrap_or(true),
-                mode,
-            ) {
-                count += 1;
-            }
-        }
-        count
+    /// number of visible GPUs, see num_gpus()
+    async fn internal_num_gpus(gpu_list: &BTreeMap<usize, Arc<GpuInterface>>, mode: Modes) -> u32 {
+        Self::internal_gpus(gpu_list, mode).await.len() as u32
     }
 
-    /// Build the GPUs property payload from a gpu list, excluding blocked GPUs outside of Smart
-    /// mode, see gpus(). Blocked GPUs in Smart mode are advertised with the full environment
-    async fn gpus_locked(
+    /// Build the GPUs map from a gpu list and a mode, see gpus()
+    async fn internal_gpus(
         gpu_list: &BTreeMap<usize, Arc<GpuInterface>>,
         mode: Modes,
     ) -> Vec<HashMap<&'static str, OwnedVariant>> {
-        let mut vec: Vec<HashMap<&str, OwnedVariant>> = Vec::new();
-        let mut visible_gpus: Vec<&Arc<GpuInterface>> = Vec::new();
-        for gpu in gpu_list.values() {
-            if is_gpu_launchable(
-                gpu.device.is_available(),
-                gpu.gpu_blocked().await.unwrap_or(true),
-                mode,
-            ) {
-                visible_gpus.push(gpu);
+        let should_keep = async |gpu: &Arc<GpuInterface>| -> bool {
+            if gpu.device.is_available() && !gpu.block().await.unwrap_or(true) {
+                return true;
             }
-        }
-        let gpu_count = visible_gpus.len();
+            if gpu.device.is_available() && mode == Modes::Smart {
+                return true;
+            }
+            false
+        };
 
-        for gpu in visible_gpus {
+        let mut vec: Vec<HashMap<&str, OwnedVariant>> = Vec::new();
+        let kept_gpus: Vec<Arc<GpuInterface>> = stream::iter(gpu_list.values().cloned())
+            .filter(|gpu| {
+                let gpu = gpu.clone();
+                async move { should_keep(&gpu).await }
+            })
+            .collect()
+            .await;
+        let gpu_count = kept_gpus.len();
+
+        for gpu in kept_gpus {
             let mut dict = HashMap::new();
 
             // The name (s)
@@ -163,21 +155,21 @@ impl SwitcherooInterface {
     pub async fn has_dual_gpu(&self) -> bool {
         let gpu_list = self.gpu_list.read().await;
         let mode = self.mode_state.read().await.mode();
-        Self::has_dual_gpu_locked(&gpu_list, mode).await
+        Self::internal_has_dual_gpus(&gpu_list, mode).await
     }
 
     #[zbus(property, name = "NumGPUs")]
     pub async fn num_gpus(&self) -> u32 {
         let gpu_list = self.gpu_list.read().await;
         let mode = self.mode_state.read().await.mode();
-        Self::num_gpus_locked(&gpu_list, mode).await
+        Self::internal_num_gpus(&gpu_list, mode).await
     }
 
     #[zbus(property, name = "GPUs")]
     pub async fn gpus(&self) -> Vec<HashMap<&'static str, OwnedVariant>> {
         let gpu_list = self.gpu_list.read().await;
         let mode = self.mode_state.read().await.mode();
-        Self::gpus_locked(&gpu_list, mode).await
+        Self::internal_gpus(&gpu_list, mode).await
     }
 }
 

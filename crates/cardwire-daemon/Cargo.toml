@@ -41,7 +41,7 @@ cardwire-smart = { path = "../cardwire-smart" }
 cardwire-dbus = { path = "../cardwire-dbus" }
 anyhow.workspace = true
 arc-swap.workspace = true
-
+futures.workspace = true
 
 [[bin]]
 name = "cardwired"

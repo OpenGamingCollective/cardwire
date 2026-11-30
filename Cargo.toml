@@ -85,6 +85,7 @@ ksni = "0.3.7"
 chrono = "0.4.45"
 inotify = "0.11.5"
 arc-swap = "1.9.5"
+futures = "0.3.34"
 
 [profile.dev]
 overflow-checks = true

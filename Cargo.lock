@@ -828,6 +828,7 @@ dependencies = [
  "cardwire-smart",
  "env_logger",
  "freedesktop-desktop-entry",
+ "futures",
  "inotify",
  "khronos-egl",
  "libdrm_amdgpu_sys",
