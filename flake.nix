@@ -16,6 +16,7 @@
     }:
     let
       inherit (nixpkgs) lib;
+      nightlyDate = lib.substring 0 8 self.lastModifiedDate;
       systems = [
         "x86_64-linux"
         "aarch64-linux"
@@ -48,9 +49,21 @@
             inherit toolchain;
             sourceDate = self.lastModified;
           };
+          archlinux-nightly = pkgs.callPackage ./nix/archlinux.nix {
+            inherit toolchain;
+            sourceDate = self.lastModified;
+            nightly = true;
+            inherit nightlyDate;
+          };
           debian = pkgs.callPackage ./nix/debian.nix {
             inherit toolchain;
             sourceDate = self.lastModified;
+          };
+          debian-nightly = pkgs.callPackage ./nix/debian.nix {
+            inherit toolchain;
+            sourceDate = self.lastModified;
+            nightly = true;
+            inherit nightlyDate;
           };
           vm-test = self.checks.${system}.vm-ci-2gpu;
           vm-test-2gpu = self.checks.${system}.vm-ci-2gpu;

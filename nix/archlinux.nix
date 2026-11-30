@@ -3,9 +3,12 @@
   pkgs,
   toolchain,
   sourceDate,
+  nightly ? false,
+  nightlyDate ? "",
   ...
 }:
 let
+  inherit (pkgs) lib;
   cargoToml = fromTOML (builtins.readFile ../Cargo.toml);
   version = cargoToml.workspace.package.version;
 in
@@ -62,13 +65,17 @@ pkgs.stdenv.mkDerivation {
   buildPhase = ''
 
 
-    cp $src/packages/arch-linux/cardwire-nix-PKGBUILD ./PKGBUILD
+    cp $src/packages/arch-linux/${
+      if nightly then "cardwire-nix-nightly-PKGBUILD" else "cardwire-nix-PKGBUILD"
+    } ./PKGBUILD
 
     mkdir -p src
 
     cp -r --no-preserve=mode $src src/cardwire-${version}
 
     sed -i -E 's|^source=.*|source=("cardwire-'"${version}"'.tar.gz")|' PKGBUILD
+
+    ${lib.optionalString nightly "sed -i -E 's|^pkgrel=.*|pkgrel=${nightlyDate}|' PKGBUILD"}
 
     mkdir -p result
 

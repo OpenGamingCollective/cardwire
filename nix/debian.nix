@@ -3,9 +3,12 @@
   pkgs,
   toolchain,
   sourceDate,
+  nightly ? false,
+  nightlyDate ? "",
   ...
 }:
 let
+  inherit (pkgs) lib;
   cargoToml = fromTOML (builtins.readFile ../Cargo.toml);
   version = cargoToml.workspace.package.version;
 in
@@ -78,7 +81,7 @@ pkgs.stdenv.mkDerivation {
 
     patchelf --set-interpreter "$NIX_FOREIGN_INTERP" --remove-rpath ./target/$NIX_ARCH/release/cardwire-gui
 
-    cargo deb -p cardwire-daemon --no-build --target "$NIX_ARCH" --no-strip
+    cargo deb -p cardwire-daemon --no-build --target "$NIX_ARCH" --no-strip${lib.optionalString nightly " --variant nightly --deb-revision ${nightlyDate}"}
   '';
 
   installPhase = ''

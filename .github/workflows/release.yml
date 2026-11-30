@@ -26,7 +26,9 @@ jobs:
             extra-substituters = https://cardwire.cachix.org
             extra-trusted-public-keys = cardwire.cachix.org-1:7+C7X4MVLz+IIQ/S0ZmMgEA/0ZL89kQytaUAA1cNLYA=
       - name: Build Debian package
-        run: nix build .#debian
+        env:
+          PACKAGE: ${{ github.ref_name == 'vnightly' && 'debian-nightly' || 'debian' }}
+        run: nix build .#$PACKAGE
       - name: Find deb filename
         id: deb
         run: |
@@ -55,7 +57,9 @@ jobs:
             extra-substituters = https://cardwire.cachix.org
             extra-trusted-public-keys = cardwire.cachix.org-1:7+C7X4MVLz+IIQ/S0ZmMgEA/0ZL89kQytaUAA1cNLYA=
       - name: Build Arch package
-        run: nix build .#archlinux
+        env:
+          PACKAGE: ${{ github.ref_name == 'vnightly' && 'archlinux-nightly' || 'archlinux' }}
+        run: nix build .#$PACKAGE
       - name: Find pkg filename
         id: pkg
         run: |
