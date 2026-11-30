@@ -17,11 +17,11 @@ pub fn read_pci_devices() -> Result<BTreeMap<String, PciDevice>, PciError> {
     // if possible use iommu since it allow child/parent pci discovery
     match is_iommu_enabled() {
         true => {
-            info!("IOMMU detected, reading pci devices using iommu dir");
+            info!("[PCI] IOMMU detected, enumerating pci devices using /sys/kernel/iommu_groups");
             read_pci_devices_using_iommu()
         }
         false => {
-            warn!("IOMMU not detected, reading pci devices using sysfs dir");
+            warn!("[PCI] IOMMU not detected, enumerating pci devices using /sys/bus/pci/devices");
             read_pci_devices_using_sysfs()
         }
     }
@@ -31,7 +31,7 @@ fn read_pci_devices_using_iommu() -> Result<BTreeMap<String, PciDevice>, PciErro
     let iommu_groups = read_iommu_groups()?;
     // load the hwdata in ram for faster use, if not available do not exit since it's not critical
     let pci_names = load_pci_name_db(Path::new("/usr/share/hwdata/pci.ids")).unwrap_or_else(|e| {
-        warn!("Failed to load PCI name DB: {}", e);
+        warn!("[PCI] Failed to load PCI name DB: {}", e);
         PciNameDb::default()
     });
     let mut devices_map: BTreeMap<String, PciDevice> = BTreeMap::new();
@@ -81,19 +81,22 @@ fn read_pci_devices_using_iommu() -> Result<BTreeMap<String, PciDevice>, PciErro
 fn read_pci_devices_using_sysfs() -> Result<BTreeMap<String, PciDevice>, PciError> {
     let sysfs = Path::new("/sys/bus/pci/devices");
     let pci_names = load_pci_name_db(Path::new("/usr/share/hwdata/pci.ids")).unwrap_or_else(|e| {
-        warn!("Failed to load PCI name DB: {}", e);
+        warn!("[PCI] Failed to load PCI name DB: {}", e);
         PciNameDb::default()
     });
     let mut devices_map = BTreeMap::new();
     let sysfs_dir = fs::read_dir(sysfs).map_err(|e| {
-        error!("Failed to read sysfs PCI devices at {:?}: {}", sysfs, e);
+        error!(
+            "[PCI] Failed to read sysfs PCI devices at {:?}: {}",
+            sysfs, e
+        );
         PciError::Io(e)
     })?;
     for folder in sysfs_dir.flatten() {
         let file_name = folder.file_name();
         let name = file_name
             .to_str()
-            .ok_or("File name contains invalid UTF-8")?;
+            .ok_or("[PCI] File name contains invalid UTF-8")?;
         let vendor_id = get_vendor_id(name);
         let device_id = get_device_id(name);
         let subsystem_vendor_id = get_subsystem_vendor_id(name);

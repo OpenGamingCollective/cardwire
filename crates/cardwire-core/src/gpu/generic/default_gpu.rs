@@ -1,6 +1,6 @@
 //! KDE KWin-derived heuristic for identifying the default/boot GPU.
 
-use log::{info, warn};
+use log::{debug, warn};
 use std::{
     collections::{BTreeMap, HashMap},
     fs, io,
@@ -26,13 +26,13 @@ pub fn check_default_drm_class(gpu_list: &mut BTreeMap<usize, GpuDevice>) -> io:
             }
             Err(err) => {
                 warn!(
-                    "Could not read /sys/class/drm: {}, skipping default detection",
+                    "[GPU] Could not read /sys/class/drm: {}, skipping default detection",
                     err
                 );
             }
         }
     } else {
-        warn!("/sys/class/drm does not exist, skipping default detection");
+        warn!("[GPU] /sys/class/drm does not exist, skipping default detection");
     }
     #[derive(Default)]
     struct GpuStats {
@@ -79,7 +79,7 @@ pub fn check_default_drm_class(gpu_list: &mut BTreeMap<usize, GpuDevice>) -> io:
             }
         }
 
-        info!(
+        debug!(
             "gpu {} id: {} internal: {}, desktop: {}, connected: {}, total: {}, connected_internal: {}, connected_desktop: {}",
             gpu.name(),
             id,

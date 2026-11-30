@@ -9,7 +9,7 @@ pub fn read_iommu_groups() -> Result<BTreeMap<usize, IommuGroup>> {
     let base_path = Path::new("/sys/kernel/iommu_groups");
     let mut dir_iter = base_path.read_dir().map_err(|e| {
         error!(
-            "Failed to read IOMMU groups directory {:?}: {}",
+            "[PCI] Failed to read IOMMU groups directory {:?}: {}",
             base_path, e
         );
         PciError::Io(e)
@@ -23,13 +23,13 @@ pub fn read_iommu_groups() -> Result<BTreeMap<usize, IommuGroup>> {
 
     for entry in fs::read_dir(base_path).map_err(|e| {
         error!(
-            "Failed to re-read IOMMU groups directory {:?}: {}",
+            "[PCI] Failed to re-read IOMMU groups directory {:?}: {}",
             base_path, e
         );
         PciError::Io(e)
     })? {
         let entry = entry.map_err(|e| {
-            error!("Failed to read IOMMU group entry: {}", e);
+            error!("[PCI] Failed to read IOMMU group entry: {}", e);
             PciError::Io(e)
         })?;
         let group_dir = entry.path();
@@ -62,7 +62,7 @@ fn read_group_devices(group_dir: &Path) -> Result<Vec<String>, PciError> {
     let mut devices = Vec::new();
     let devices_iter = fs::read_dir(&devices_dir).map_err(|e| {
         error!(
-            "Failed to read IOMMU group devices {:?}: {}",
+            "[PCI] Failed to read IOMMU group devices {:?}: {}",
             devices_dir, e
         );
         PciError::Io(e)
@@ -71,7 +71,7 @@ fn read_group_devices(group_dir: &Path) -> Result<Vec<String>, PciError> {
     for device_entry in devices_iter {
         let device_entry = device_entry.map_err(|e| {
             error!(
-                "Failed to read device entry in IOMMU group {:?}: {}",
+                "[PCI] Failed to read device entry in IOMMU group {:?}: {}",
                 devices_dir, e
             );
             PciError::Io(e)

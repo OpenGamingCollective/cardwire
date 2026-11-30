@@ -85,7 +85,7 @@ fn vlk_enumerate() -> Option<HashMap<String, Arc<PhysicalDevice>>> {
     let library = match VulkanLibrary::new() {
         Ok(lib) => lib,
         Err(err) => {
-            warn!("Couldn't find Vulkan library/DLL: {}", err);
+            warn!("[GPU] Couldn't find Vulkan library/DLL: {}", err);
             return None;
         }
     };
@@ -98,7 +98,7 @@ fn vlk_enumerate() -> Option<HashMap<String, Arc<PhysicalDevice>>> {
     ) {
         Ok(inst) => inst,
         Err(err) => {
-            warn!("Could not create Vulkan Instance: {}", err);
+            warn!("[GPU] Could not create Vulkan Instance: {}", err);
             return None;
         }
     };
@@ -106,7 +106,7 @@ fn vlk_enumerate() -> Option<HashMap<String, Arc<PhysicalDevice>>> {
     let physical_devices_enum = match instance.enumerate_physical_devices() {
         Ok(vlk_enum) => vlk_enum,
         Err(err) => {
-            warn!("Could not enumerate vulkan physical devices: {}", err);
+            warn!("[GPU] Could not enumerate vulkan physical devices: {}", err);
             return None;
         }
     };
@@ -125,7 +125,7 @@ fn vlk_enumerate() -> Option<HashMap<String, Arc<PhysicalDevice>>> {
             }
             _ => {
                 warn!(
-                    "{}: Not available (VK_EXT_pci_bus_info not supported)",
+                    "[GPU] {}: Not available (VK_EXT_pci_bus_info not supported)",
                     vlk_device.properties().device_name
                 );
                 continue;

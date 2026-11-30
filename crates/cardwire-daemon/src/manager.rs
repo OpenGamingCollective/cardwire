@@ -21,7 +21,7 @@ use cardwire_core::{
 };
 use cardwire_ebpf_userspace::{EbpfBlocker, EbpfSettings};
 use cardwire_smart::SmartAnalyzer;
-use log::error;
+use log::{error, info};
 use std::{collections::BTreeMap, sync::Arc};
 use tokio::sync::RwLock;
 use zbus::{fdo, interface};
@@ -41,12 +41,18 @@ pub struct DaemonManager {
 
 impl DaemonManager {
     pub async fn new() -> Result<Self> {
-        let mode_state: CardwireModeState = CardwireModeState::build()?;
-        let mode_state: Arc<RwLock<CardwireModeState>> = Arc::new(RwLock::new(mode_state));
-
         let user_config: CardwireConfig = CardwireConfig::build()?;
+        info!("#############################################");
+        info!(
+            "[DAEMON] Successfully loaded cardwire.toml:\n{}",
+            toml::to_string_pretty(&user_config)?
+        );
+        info!("#############################################");
 
         let user_config = Arc::new(ArcSwap::from(Arc::new(user_config)));
+
+        let mode_state: CardwireModeState = CardwireModeState::build()?;
+        let mode_state: Arc<RwLock<CardwireModeState>> = Arc::new(RwLock::new(mode_state));
 
         let gpu_state: CardwireGpuState = CardwireGpuState::build()?;
         let gpu_state: Arc<RwLock<CardwireGpuState>> = Arc::new(RwLock::new(gpu_state));

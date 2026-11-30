@@ -21,6 +21,8 @@ async fn main() -> Result<()> {
         .format_timestamp(None)
         .init();
 
+    info!("[DAEMON] Starting the cardwire daemon...");
+
     // Build the DaemonManager, it mostly consists of reading config files and setting up Arc and
     // RwLocks
     let mut daemon = DaemonManager::new().await?;

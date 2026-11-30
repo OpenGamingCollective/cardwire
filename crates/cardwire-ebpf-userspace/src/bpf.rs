@@ -9,7 +9,7 @@ use aya::{
     programs::{Lsm, TracePoint},
 };
 use aya_log::EbpfLogger;
-use log::{Log, error, info, warn};
+use log::{Log, debug, error, warn};
 use tokio::{
     io::{Interest, unix::AsyncFd},
     sync::RwLock,
@@ -186,7 +186,7 @@ impl EbpfBlocker {
                 .ok_or_else(|| CardwireEbpfError::missing_map("CW_DAEMON_PID"))?,
         )
         .map_err(CardwireEbpfError::aya)?;
-        info!("inserting: {} into map", pid);
+        debug!("inserting: {} into map", pid);
         array_map.set(0, &pid, 0).map_err(CardwireEbpfError::aya)?;
         Ok(())
     }

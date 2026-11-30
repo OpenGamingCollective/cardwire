@@ -48,7 +48,7 @@ impl GpuEnumerator {
                 .is_some_and(|class| class.starts_with("0x03"))
         }) {
             info!(
-                "GPU {} fingerprint: {}",
+                "[GPU] GPU {} fingerprint: {}",
                 pci_device.pci_address(),
                 pci_device.hardware_fingerprint()
             );
@@ -59,7 +59,7 @@ impl GpuEnumerator {
                 }
                 Err(err) => {
                     warn!(
-                        "Could not initialize GPU for {}: {}",
+                        "[GPU] Could not initialize GPU for {}: {}",
                         pci_device.pci_address(),
                         err
                     );
@@ -72,7 +72,7 @@ impl GpuEnumerator {
 
         // For cardwire CI, make GPU 0 integrated, and GPU 1 discrete
         if std::env::var_os("CARDWIRE_TESTING").is_some() {
-            info!("CARDWIRE TESTING DETECTED");
+            info!("[GPU] CARDWIRE TESTING DETECTED");
             // panic if any of them is missing
             let gpu0 = gpu_list.get_mut(&0).unwrap();
             gpu0.set_type(GpuType::Integrated);
@@ -151,7 +151,7 @@ impl GpuEnumerator {
                     prop,
                     gpu_type,
                 );
-                info!("{}: Used Vulkan to build", gpu_device.name());
+                info!("[GPU] {}: Used Vulkan to build", gpu_device.name());
                 debug!("{:?}", gpu_device);
                 return Ok(gpu_device);
             }
@@ -201,8 +201,8 @@ impl GpuEnumerator {
                                 prop,
                                 gpu_type,
                             );
-                            info!("{}: Used Nvidia+NVML to build", gpu_device.name());
-                            debug!("{:?}", gpu_device);
+                            info!("[GPU] {}: Used Nvidia+NVML to build", gpu_device.name());
+                            debug!("[GPU] {:?}", gpu_device);
                             return Ok(gpu_device);
                         }
                     }
@@ -240,14 +240,14 @@ impl GpuEnumerator {
                             prop,
                             gpu_type,
                         );
-                        info!("{}: Used Nvidia+SysFS to build", gpu_device.name());
-                        debug!("{:?}", gpu_device);
+                        info!("[GPU] {}: Used Nvidia+SysFS to build", gpu_device.name());
+                        debug!("[GPU] {:?}", gpu_device);
                         return Ok(gpu_device);
                     }
                 } else {
                     // Not a driver we support (eg. nova), will be marked as not available
                     error!(
-                        "{}: driver {:?} is not supported by Cardwire, please request it on Github",
+                        "[GPU] {}: driver {:?} is not supported by Cardwire, please request it on Github",
                         device.pci_address(),
                         device.driver()
                     );
@@ -271,13 +271,13 @@ impl GpuEnumerator {
                         HashMap::default(),
                         gpu_type,
                     );
-                    info!("{}: Used Intel to build", gpu_device.name());
-                    debug!("{:?}", gpu_device);
+                    info!("[GPU] {}: Used Intel to build", gpu_device.name());
+                    debug!("[GPU] {:?}", gpu_device);
                     return Ok(gpu_device);
                 }
                 // DRM couldn't be fetched
                 error!(
-                    "{}: Cannot fetch DRM nodes, marking as un-available",
+                    "[GPU] {}: Cannot fetch DRM nodes, marking as un-available",
                     device.pci_address()
                 );
             }
@@ -300,19 +300,19 @@ impl GpuEnumerator {
                             HashMap::default(),
                             gpu_type,
                         );
-                        info!("{}: Used AMDGPU to build", gpu_device.name());
-                        debug!("{:?}", gpu_device);
+                        info!("[GPU] {}: Used AMDGPU to build", gpu_device.name());
+                        debug!("[GPU] {:?}", gpu_device);
                         return Ok(gpu_device);
                     }
                     // DRM couldn't be fetched or AMDGPU ioctl error
                     error!(
-                        "{}: Cannot fetch DRM nodes or amdgpu ioctl error, marking as un-available",
+                        "[GPU] {}: Cannot fetch DRM nodes or amdgpu ioctl error, marking as un-available",
                         device.pci_address()
                     );
                 } else {
                     // Not a driver we support (eg. radeon), will be marked as not available
                     error!(
-                        "{}: driver {:?} is not supported by Cardwire, please request it on Github",
+                        "[GPU] {}: driver {:?} is not supported by Cardwire, please request it on Github",
                         device.pci_address(),
                         device.driver()
                     );
@@ -336,8 +336,8 @@ impl GpuEnumerator {
                         HashMap::default(),
                         gpu_type,
                     );
-                    info!("{}: Used Virtio to build", gpu_device.name());
-                    debug!("{:?}", gpu_device);
+                    info!("[GPU] {}: Used Virtio to build", gpu_device.name());
+                    debug!("[GPU] {:?}", gpu_device);
                     return Ok(gpu_device);
                 }
             }
@@ -361,12 +361,12 @@ impl GpuEnumerator {
                         gpu_type,
                     );
                     warn!(
-                        "{}: unknown device vendor ({:?}/{:?}), please request support for it on Github",
+                        "[GPU] {}: unknown device vendor ({:?}/{:?}), please request support for it on Github",
                         gpu_device.name(),
                         device.vendor_id(),
                         device.vendor_name()
                     );
-                    debug!("{:?}", gpu_device);
+                    debug!("[GPU] {:?}", gpu_device);
                     return Ok(gpu_device);
                 }
             }
