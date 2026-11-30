@@ -20,12 +20,12 @@ conflicts=('switcheroo-control')
 provides=('switcheroo-control')
 
 prepare(){
-	cd "${pkgbase}-${_tag}"
+	cd "${pkgbase}-${pkgver}"
 	cargo fetch --locked
 }
 
 build(){
-	cd "${pkgbase}-${_tag}"
+	cd "${pkgbase}-${pkgver}"
 	export LIBSQLITE3_SYS_USE_PKG_CONFIG=1
 	export RUSTC_BOOTSTRAP=1
 	export CARGO_TARGET_DIR=target
@@ -33,7 +33,7 @@ build(){
 }
 
 package(){
-	cd "${pkgbase}-${_tag}"
+	cd "${pkgbase}-${pkgver}"
 
 	install -Dm755 target/release/cardwire "$pkgdir/usr/bin/cardwire"
 	install -Dm755 target/release/cardwired "$pkgdir/usr/bin/cardwired"
