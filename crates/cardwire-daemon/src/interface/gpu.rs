@@ -1,16 +1,15 @@
 //! DBUS Interface for single gpu interaction
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::HashMap,
     fs,
     sync::{Arc, OnceLock},
 };
 
 use anyhow::Result;
-use cardwire_config::state::{CardwireGpuState, CardwireModeState};
 use cardwire_dbus::types::DbusGpuDevice;
 
-use crate::interface::SwitcherooInterface;
+use crate::interface::{DaemonContext, ZbusInterfaces};
 use cardwire_core::{
     gpu::{
         generic::display::is_gpu_active,
@@ -19,9 +18,8 @@ use cardwire_core::{
         procfs::lsof_read,
     },
     modes::types::Modes,
-    pci::models::PciDevice,
 };
-use cardwire_ebpf_userspace::{EbpfBlocker, InodeKey};
+use cardwire_ebpf_userspace::InodeKey;
 use log::{info, warn};
 use tokio::sync::RwLock;
 use zbus::{fdo, interface, object_server::SignalEmitter};
@@ -42,12 +40,9 @@ pub struct GpuInterface {
     pub id: u32,
     pub device: Arc<GpuDevice>,
     pub env: Arc<OnceLock<Vec<String>>>,
-    blocker: Arc<RwLock<EbpfBlocker>>,
-    pci_list: Arc<RwLock<BTreeMap<String, PciDevice>>>,
-    gpu_state: Arc<RwLock<CardwireGpuState>>,
-    mode_state: Arc<RwLock<CardwireModeState>>,
+    pub daemon: Arc<DaemonContext>,
     pub signal_emitter: Arc<OnceLock<SignalEmitter<'static>>>,
-    switcheroo_int: SwitcherooInterface,
+    pub zbus_interfaces: Arc<OnceLock<ZbusInterfaces>>,
     /// What this GPU last pushed into the eBPF map
     pushed_inodes: Arc<RwLock<Vec<InodeKey>>>,
 }
@@ -58,22 +53,16 @@ impl GpuInterface {
         id: u32,
         device: GpuDevice,
         env: Vec<String>,
-        blocker: Arc<RwLock<EbpfBlocker>>,
-        pci_list: Arc<RwLock<BTreeMap<String, PciDevice>>>,
-        gpu_state: Arc<RwLock<CardwireGpuState>>,
-        mode_state: Arc<RwLock<CardwireModeState>>,
-        switcheroo_int: SwitcherooInterface,
+        daemon: Arc<DaemonContext>,
+        zbus_interfaces: Arc<OnceLock<ZbusInterfaces>>,
     ) -> Result<GpuInterface> {
         Ok(Self {
             id,
             device: Arc::new(device),
             env: Arc::new(OnceLock::from(env)),
-            blocker,
-            pci_list,
-            gpu_state,
-            mode_state,
+            daemon,
+            zbus_interfaces,
             signal_emitter: Arc::new(OnceLock::new()),
-            switcheroo_int,
             pushed_inodes: Arc::new(RwLock::new(Vec::new())),
         })
     }
@@ -83,7 +72,7 @@ impl GpuInterface {
     /// Read the inodes this GPU currently owns
     async fn current_inodes(&self) -> fdo::Result<Vec<InodeKey>> {
         let (render, card, pci_address, pci_parent, nvidia_minor, pci_list) = {
-            let pci_list_guard = self.pci_list.read().await;
+            let pci_list_guard = self.daemon.pci_list.read().await;
 
             (
                 *self.device.render(),
@@ -115,11 +104,11 @@ impl GpuInterface {
     async fn sync_inodes(&self, gpu_id: u32, blocked: bool) -> fdo::Result<()> {
         let inodes = self.current_inodes().await?;
 
-        let mut blocker = self.blocker.write().await;
+        let mut ebpf = self.daemon.ebpf.write().await;
         let mut pushed = self.pushed_inodes.write().await;
 
         for stale in pushed.iter().filter(|key| !inodes.contains(key)) {
-            blocker.remove_inode(*stale).into_fdo()?;
+            ebpf.remove_inode(*stale).into_fdo()?;
         }
 
         // Record before applying, a failure mid loop must still leave every
@@ -128,8 +117,8 @@ impl GpuInterface {
 
         for inode in pushed.iter() {
             match blocked {
-                true => blocker.block_inode(*inode, gpu_id).into_fdo()?,
-                false => blocker.unblock_inode(*inode, gpu_id).into_fdo()?,
+                true => ebpf.block_inode(*inode, gpu_id).into_fdo()?,
+                false => ebpf.unblock_inode(*inode, gpu_id).into_fdo()?,
             }
         }
 
@@ -155,27 +144,27 @@ impl GpuInterface {
     }
     /// check if the gpu is blocked
     pub async fn gpu_blocked(&self) -> fdo::Result<bool> {
-        let blocker = self.blocker.read().await;
+        let ebpf = self.daemon.ebpf.read().await;
 
         let gpu_id = self.id;
 
         let card = match card_to_inode(*self.device.card()) {
-            Ok(inode) => blocker.is_inode_blocked(inode, gpu_id).into_fdo()?,
+            Ok(inode) => ebpf.is_inode_blocked(inode, gpu_id).into_fdo()?,
             Err(err) => return Err(err).into_fdo(),
         };
         let render = match render_to_inode(*self.device.render()) {
-            Ok(inode) => blocker.is_inode_blocked(inode, gpu_id).into_fdo()?,
+            Ok(inode) => ebpf.is_inode_blocked(inode, gpu_id).into_fdo()?,
             Err(err) => return Err(err).into_fdo(),
         };
         let pci = match single_pci_to_inode(self.device.pci.pci_address()) {
-            Ok(inode) => blocker.is_inode_blocked(inode, gpu_id).into_fdo()?,
+            Ok(inode) => ebpf.is_inode_blocked(inode, gpu_id).into_fdo()?,
             Err(err) => return Err(err).into_fdo(),
         };
         let nvidia = match self.device.nvidia_minor() {
             // GPU is nvidia
             Some(minor) => {
                 if let Ok(inode) = nvidia_to_inode(minor) {
-                    blocker.is_inode_blocked(inode, gpu_id).into_fdo()?
+                    ebpf.is_inode_blocked(inode, gpu_id).into_fdo()?
                 } else {
                     false
                 }
@@ -193,7 +182,7 @@ impl GpuInterface {
     #[zbus(property)]
     /// Block or Unblock the GPU
     pub async fn set_block(&mut self, block: bool) -> fdo::Result<()> {
-        let mode = self.mode_state.read().await;
+        let mode = self.daemon.mode_state.read().await;
         if mode.mode() != Modes::Manual {
             return Err(fdo::Error::AccessDenied(
                 "Per GPU block is only available on manual mode".to_string(),
@@ -234,13 +223,18 @@ impl GpuInterface {
             info!("Set GPU {} block={}", self.device.name(), block);
             // save new state to file
             {
-                let mut gpu_state = self.gpu_state.write().await;
+                let mut gpu_state = self.daemon.gpu_state.write().await;
                 if let Err(e) = gpu_state.save_state(&self.device, true).await {
                     warn!("could not save gpu_state to file: {e}");
                 };
             }
             // Refresh the switcheroo api
-            self.switcheroo_int.emit_gpu_list_changed().await;
+            self.zbus_interfaces
+                .get()
+                .unwrap()
+                .switcheroo_interface
+                .emit_gpu_list_changed()
+                .await;
 
             Ok(())
         } else {
@@ -249,13 +243,18 @@ impl GpuInterface {
             info!("Set GPU {} block={}", self.device.name(), block);
             // save new state to file
             {
-                let mut gpu_state = self.gpu_state.write().await;
+                let mut gpu_state = self.daemon.gpu_state.write().await;
                 if let Err(e) = gpu_state.save_state(&self.device, false).await {
                     warn!("could not save gpu_state to file: {e}");
                 };
             }
             // Refresh the switcheroo api
-            self.switcheroo_int.emit_gpu_list_changed().await;
+            self.zbus_interfaces
+                .get()
+                .unwrap()
+                .switcheroo_interface
+                .emit_gpu_list_changed()
+                .await;
             Ok(())
         }
     }

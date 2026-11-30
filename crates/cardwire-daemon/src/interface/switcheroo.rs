@@ -3,33 +3,29 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
-use cardwire_config::state::CardwireModeState;
 use cardwire_core::{
     gpu::env::{EnvType, gpu_env},
     modes::types::Modes,
 };
 use futures::{StreamExt, stream};
 use log::warn;
-use tokio::sync::RwLock;
 use zbus::{OwnedVariant, Str, Variant, interface, object_server::SignalEmitter};
 
-use crate::{interface::GpuInterface, manager::DaemonManager};
+use crate::{
+    interface::{DaemonContext, GpuInterface},
+    manager::DaemonManager,
+};
 
 #[derive(Clone)]
 pub struct SwitcherooInterface {
-    pub gpu_list: Arc<RwLock<BTreeMap<usize, Arc<GpuInterface>>>>,
     pub signal_emitter: Arc<OnceLock<SignalEmitter<'static>>>,
-    mode_state: Arc<RwLock<CardwireModeState>>,
+    pub daemon: Arc<DaemonContext>,
 }
 impl SwitcherooInterface {
-    pub fn build(
-        gpu_list: Arc<RwLock<BTreeMap<usize, Arc<GpuInterface>>>>,
-        mode_state: Arc<RwLock<CardwireModeState>>,
-    ) -> Self {
+    pub fn build(daemon: Arc<DaemonContext>) -> Self {
         Self {
-            gpu_list,
             signal_emitter: Arc::new(OnceLock::new()),
-            mode_state,
+            daemon,
         }
     }
 
@@ -40,8 +36,8 @@ impl SwitcherooInterface {
         };
 
         let (has_dual_gpu, num_gpus, gpus) = {
-            let gpu_list = self.gpu_list.read().await;
-            let mode = self.mode_state.read().await.mode();
+            let gpu_list = self.daemon.gpu_list.read().await;
+            let mode = self.daemon.mode_state.read().await.mode();
             (
                 Self::internal_has_dual_gpus(&gpu_list, mode).await,
                 Self::internal_num_gpus(&gpu_list, mode).await,
@@ -157,22 +153,22 @@ impl SwitcherooInterface {
 impl SwitcherooInterface {
     #[zbus(property, name = "HasDualGpu")]
     pub async fn has_dual_gpu(&self) -> bool {
-        let gpu_list = self.gpu_list.read().await;
-        let mode = self.mode_state.read().await.mode();
+        let gpu_list = self.daemon.gpu_list.read().await;
+        let mode = self.daemon.mode_state.read().await.mode();
         Self::internal_has_dual_gpus(&gpu_list, mode).await
     }
 
     #[zbus(property, name = "NumGPUs")]
     pub async fn num_gpus(&self) -> u32 {
-        let gpu_list = self.gpu_list.read().await;
-        let mode = self.mode_state.read().await.mode();
+        let gpu_list = self.daemon.gpu_list.read().await;
+        let mode = self.daemon.mode_state.read().await.mode();
         Self::internal_num_gpus(&gpu_list, mode).await
     }
 
     #[zbus(property, name = "GPUs")]
     pub async fn gpus(&self) -> Vec<HashMap<&'static str, OwnedVariant>> {
-        let gpu_list = self.gpu_list.read().await;
-        let mode = self.mode_state.read().await.mode();
+        let gpu_list = self.daemon.gpu_list.read().await;
+        let mode = self.daemon.mode_state.read().await.mode();
         Self::internal_gpus(&gpu_list, mode).await
     }
 }
@@ -184,7 +180,7 @@ pub async fn spawn_switcheroo_dbus(daemon: &DaemonManager) -> anyhow::Result<()>
             .name("net.hadess.SwitcherooControl")
             .serve_at(
                 "/net/hadess/SwitcherooControl",
-                daemon.switcheroo_interface.clone(),
+                daemon.interfaces().switcheroo_interface.clone(),
             )
             .replace_existing_names(true)
             .build()
@@ -213,6 +209,7 @@ pub async fn spawn_switcheroo_dbus(daemon: &DaemonManager) -> anyhow::Result<()>
         {
             Ok(switcheroo_ref) => {
                 daemon
+                    .interfaces()
                     .switcheroo_interface
                     .signal_emitter
                     .get_or_init(|| switcheroo_ref.signal_emitter().to_owned());
