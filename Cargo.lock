@@ -766,7 +766,7 @@ dependencies = [
 
 [[package]]
 name = "cardwire-cli"
-version = "0.13.0-alpha.1"
+version = "0.13.0"
 dependencies = [
  "anyhow",
  "cardwire-core",
@@ -781,7 +781,7 @@ dependencies = [
 
 [[package]]
 name = "cardwire-config"
-version = "0.13.0-alpha.1"
+version = "0.13.0"
 dependencies = [
  "cardwire-core",
  "cardwire-dbus",
@@ -796,7 +796,7 @@ dependencies = [
 
 [[package]]
 name = "cardwire-core"
-version = "0.13.0-alpha.1"
+version = "0.13.0"
 dependencies = [
  "cardwire-ebpf-userspace",
  "freedesktop-desktop-entry",
@@ -815,7 +815,7 @@ dependencies = [
 
 [[package]]
 name = "cardwire-daemon"
-version = "0.13.0-alpha.1"
+version = "0.13.0"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -849,7 +849,7 @@ dependencies = [
 
 [[package]]
 name = "cardwire-dbus"
-version = "0.13.0-alpha.1"
+version = "0.13.0"
 dependencies = [
  "cardwire-core",
  "serde",
@@ -858,7 +858,7 @@ dependencies = [
 
 [[package]]
 name = "cardwire-ebpf"
-version = "0.13.0-alpha.1"
+version = "0.13.0"
 dependencies = [
  "aya-ebpf",
  "aya-log-ebpf",
@@ -867,7 +867,7 @@ dependencies = [
 
 [[package]]
 name = "cardwire-ebpf-userspace"
-version = "0.13.0-alpha.1"
+version = "0.13.0"
 dependencies = [
  "anyhow",
  "aya",
@@ -882,7 +882,7 @@ dependencies = [
 
 [[package]]
 name = "cardwire-gui"
-version = "0.13.0-alpha.1"
+version = "0.13.0"
 dependencies = [
  "ashpd",
  "chrono",
@@ -905,7 +905,7 @@ dependencies = [
 
 [[package]]
 name = "cardwire-smart"
-version = "0.13.0-alpha.1"
+version = "0.13.0"
 dependencies = [
  "aya",
  "cardwire-core",
