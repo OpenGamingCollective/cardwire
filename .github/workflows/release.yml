@@ -88,7 +88,7 @@ jobs:
         with:
           name: ${{ github.ref_name == 'vnightly' && format('Nightly {0}', steps.date.outputs.date) || github.ref_name }}
           generate_release_notes: ${{ github.ref_name == 'vnightly' }}
-          draft: true
+          draft: ${{ github.ref_name != 'vnightly' }}
           prerelease: ${{ github.ref_name == 'vnightly' }}
           files: |
             artifacts/*.deb
