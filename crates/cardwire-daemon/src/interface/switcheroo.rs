@@ -12,7 +12,7 @@ use log::warn;
 use tokio::sync::RwLock;
 use zbus::{OwnedVariant, Str, Variant, interface, object_server::SignalEmitter};
 
-use crate::interface::GpuInterface;
+use crate::{interface::GpuInterface, manager::DaemonManager};
 
 #[derive(Clone)]
 pub struct SwitcherooInterface {
@@ -179,4 +179,54 @@ impl SwitcherooInterface {
         let mode = self.mode_state.read().await.mode();
         Self::gpus_locked(&gpu_list, mode).await
     }
+}
+
+pub async fn spawn_switcheroo_dbus(daemon: &DaemonManager) -> anyhow::Result<()> {
+    let _conn = match async {
+        let conn_builder = zbus::connection::Builder::system();
+        conn_builder
+            .name("net.hadess.SwitcherooControl")
+            .serve_at(
+                "/net/hadess/SwitcherooControl",
+                daemon.switcheroo_interface.clone(),
+            )
+            .replace_existing_names(true)
+            .build()
+            .await
+    }
+    .await
+    {
+        Ok(connection) => {
+            log::info!("[DAEMON] Switcheroo DBus shim started successfully");
+            Some(connection)
+        }
+        Err(e) => {
+            // If the DBus policy blocks it, or Switcheroo is already running,
+            log::warn!("Failed to start Switcheroo D-Bus shim: {}", e);
+            None
+        }
+    };
+
+    // Give the shim its signal emitter so it can notify clients (e.g. gnome) when the GPU list
+    // changes
+    if let Some(switcheroo_conn) = _conn.as_ref() {
+        match switcheroo_conn
+            .object_server()
+            .interface::<_, crate::interface::SwitcherooInterface>("/net/hadess/SwitcherooControl")
+            .await
+        {
+            Ok(switcheroo_ref) => {
+                daemon
+                    .switcheroo_interface
+                    .signal_emitter
+                    .get_or_init(|| switcheroo_ref.signal_emitter().to_owned());
+            }
+            Err(e) => {
+                log::warn!(
+                    "[DAEMON] Failed to get the Switcheroo shim interface ({e}); GPU change notifications will not be emitted"
+                );
+            }
+        }
+    }
+    Ok(())
 }

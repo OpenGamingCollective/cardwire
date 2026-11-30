@@ -6,7 +6,7 @@ pub mod whitelist;
 
 use anyhow::Result;
 
-use crate::{manager::DaemonManager, tasks::watch_power_state};
+use crate::{interface::spawn_switcheroo_dbus, manager::DaemonManager, tasks::watch_power_state};
 use env_logger::Env;
 use log::info;
 use std::{future::pending, sync::Arc};
@@ -43,51 +43,8 @@ async fn main() -> Result<()> {
         .build()
         .await?;
 
-    let _conn = match async {
-        let conn_builder = connection::Builder::system();
-        conn_builder
-            .name("net.hadess.SwitcherooControl")
-            .serve_at(
-                "/net/hadess/SwitcherooControl",
-                daemon.switcheroo_interface.clone(),
-            )
-            .replace_existing_names(true)
-            .build()
-            .await
-    }
-    .await
-    {
-        Ok(connection) => {
-            info!("Switcheroo DBus shim started successfully");
-            Some(connection)
-        }
-        Err(e) => {
-            // If the DBus policy blocks it, or Switcheroo is already running,
-            log::warn!("Failed to start Switcheroo D-Bus shim: {}", e);
-            None
-        }
-    };
-
-    // Give the shim its signal emitter so it can notify clients (e.g. gnome) when the GPU list
-    // changes
-    if let Some(switcheroo_conn) = _conn.as_ref() {
-        match switcheroo_conn
-            .object_server()
-            .interface::<_, crate::interface::SwitcherooInterface>("/net/hadess/SwitcherooControl")
-            .await
-        {
-            Ok(switcheroo_ref) => {
-                daemon
-                    .switcheroo_interface
-                    .signal_emitter
-                    .get_or_init(|| switcheroo_ref.signal_emitter().to_owned());
-            }
-            Err(e) => {
-                log::warn!(
-                    "Failed to get the Switcheroo shim interface ({e}); GPU change notifications will not be emitted"
-                );
-            }
-        }
+    if daemon.inner.config.load().switcheroo.enabled {
+        spawn_switcheroo_dbus(&daemon).await?;
     }
 
     let object_server: &zbus::ObjectServer = conn.object_server();

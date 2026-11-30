@@ -15,4 +15,4 @@ pub use gpu::{GpuInterface, GpuInterfaceSignals};
 pub use logger::{LogEntry, LoggerInterface, LoggerInterfaceSignals};
 pub use mode::ModeInterface;
 pub use smart::SmartPolicyInterface;
-pub use switcheroo::SwitcherooInterface;
+pub use switcheroo::{SwitcherooInterface, spawn_switcheroo_dbus};
