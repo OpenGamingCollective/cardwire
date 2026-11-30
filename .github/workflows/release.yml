@@ -69,9 +69,9 @@ jobs:
           if-no-files-found: error
   Release:
     name: Release
-    if: github.event_name == 'push'
+    if: startsWith(github.ref, 'refs/tags/v')
     needs: [Debian, ArchLinux]
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     permissions:
       contents: write  # action-gh-release publishes the release
     steps:
@@ -84,6 +84,7 @@ jobs:
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3  # v3.0.4
         with:
           draft: true
+          prerelease: ${{ github.ref_name == 'vnightly' }}
           files: |
             artifacts/*.deb
             artifacts/*.pkg.tar.zst

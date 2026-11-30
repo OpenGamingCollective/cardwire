@@ -17,6 +17,7 @@ jobs:
     name: publish-nightly
     permissions:
       contents: write  # Allows pushing to nightly
+      actions: write  # Allows triggering the release workflow
     outputs:
       should_run: ${{ steps.should_run.outputs.should_run }}
     steps:
@@ -48,3 +49,8 @@ jobs:
           git push -f "$remote" HEAD:refs/heads/nightly
           git tag -f vnightly HEAD
           git push -f "$remote" refs/tags/vnightly
+      - name: Trigger release
+        if: steps.should_run.outputs.should_run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run release.yml --ref vnightly --repo "$GITHUB_REPOSITORY"
