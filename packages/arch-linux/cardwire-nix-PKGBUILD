@@ -1,7 +1,5 @@
 # Maintainer: luytan <luytan@khora.me>
 # This one is for the nix ci, we need to strip nix store path and use /lib
-# zigbuild is used to provide a binary built with a glibc version compatible Debian 13 / Ubuntu 24.04 LTS
-# 2.39 = Ubuntu 24.04 LTS, TODO: should we target 24.04 or 26.04
 
 pkgbase=cardwire
 pkgname=cardwire
