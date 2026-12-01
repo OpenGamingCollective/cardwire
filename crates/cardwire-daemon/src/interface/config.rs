@@ -163,7 +163,7 @@ impl ConfigInterface {
     #[zbus(property)]
     pub async fn fake_drm_uevent(&self) -> fdo::Result<bool> {
         let config = self.config.load();
-        Ok(config.experimental_features.advanced_nvidia_blocking)
+        Ok(config.experimental_features.fake_drm_uevent)
     }
 
     #[zbus(property)]
@@ -171,7 +171,7 @@ impl ConfigInterface {
         let _lock = self.config_write_lock.lock().await;
         self.config.rcu(|curr| {
             let mut new = (**curr).clone();
-            new.experimental_features.advanced_nvidia_blocking = state;
+            new.experimental_features.fake_drm_uevent = state;
             new
         });
         self.save_to_file().await?;
