@@ -51,7 +51,7 @@ impl CardwireDatabase {
 
         let (tx, mut rx) = mpsc::channel::<(String, AppMetadata, oneshot::Sender<bool>)>(100);
 
-        tokio::task::spawn_blocking(move || {
+        std::thread::spawn(move || {
             let conn = conn;
             while let Some((binary_name, meta, reply)) = rx.blocking_recv() {
                 if let Some(desktop_file_id) = meta.desktop_file_id.as_deref()

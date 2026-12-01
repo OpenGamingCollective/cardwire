@@ -50,9 +50,16 @@ pub async fn watch_power_state(
                 gpu.device.name(),
                 new_power_state
             );
-            signal
+            if let Err(err) = signal
                 .power_state_changed(&format!("{}", new_power_state))
-                .await?;
+                .await
+            {
+                error!(
+                    "{}: failed to emit power state change: {}",
+                    gpu.device.name(),
+                    err
+                );
+            }
 
             power_state = new_power_state;
         }

@@ -8,7 +8,7 @@ mod smart;
 mod switcheroo;
 
 pub use config::ConfigInterface;
-pub use context::DaemonContext;
+pub use context::{DaemonContext, ZbusInterfaces};
 pub use debug::DebugInterface;
 pub use gpu::{GpuInterface, GpuInterfaceSignals};
 #[allow(unused)]

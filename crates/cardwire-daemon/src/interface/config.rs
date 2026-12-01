@@ -4,23 +4,23 @@ use crate::{Result, interface::DaemonContext};
 use arc_swap::ArcSwapAny;
 use cardwire_config::config::CardwireConfig;
 use cardwire_core::modes::types::Modes;
-use cardwire_ebpf_userspace::{EbpfBlocker, EbpfSettings};
+use cardwire_ebpf_userspace::EbpfSettings;
 use log::warn;
-use tokio::sync::{Mutex, RwLock};
+use tokio::sync::Mutex;
 use zbus::{fdo, interface};
 
 #[derive(Clone)]
 pub struct ConfigInterface {
     config: Arc<ArcSwapAny<Arc<CardwireConfig>>>,
     config_write_lock: Arc<Mutex<()>>,
-    blocker: Arc<RwLock<EbpfBlocker>>,
+    pub daemon: Arc<DaemonContext>,
 }
 impl ConfigInterface {
-    pub fn build(context: &DaemonContext) -> Result<ConfigInterface> {
+    pub fn build(daemon: Arc<DaemonContext>) -> Result<ConfigInterface> {
         Ok(Self {
-            config: context.config.clone(),
+            config: daemon.config.clone(),
             config_write_lock: Arc::default(),
-            blocker: context.blocker.clone(),
+            daemon,
         })
     }
 }
@@ -73,7 +73,7 @@ impl ConfigInterface {
     #[zbus(property)]
     pub async fn set_experimental_nvidia_block(&mut self, state: bool) -> fdo::Result<()> {
         let _lock = self.config_write_lock.lock().await;
-        let mut blocker = self.blocker.write().await;
+        let mut blocker = self.daemon.ebpf.write().await;
         // change the value in the ebpf map
         blocker
             .set_ebpf_setting(EbpfSettings::ExperimentalNvidia, state.into())

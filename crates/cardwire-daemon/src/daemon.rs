@@ -26,7 +26,7 @@ async fn main() -> Result<()> {
     // Build the DaemonManager, it mostly consists of reading config files and setting up Arc and
     // RwLocks
     let mut daemon = DaemonManager::new().await?;
-    // Before we publish the API
+
     daemon.pre_daemon_tasks().await?;
 
     // Now connect to the system dbus
@@ -58,6 +58,7 @@ async fn main() -> Result<()> {
     {
         Ok(mode_ref) => {
             daemon
+                .interfaces()
                 .mode_interface
                 .signal_emitter
                 .get_or_init(|| mode_ref.signal_emitter().to_owned());
@@ -85,7 +86,7 @@ async fn spawn_dbus_api(
     let gpu_interfaces = daemon.inner.gpu_list.read().await;
     // cardwire.Config
     object_server
-        .at(path, daemon.config_interface.clone())
+        .at(path, daemon.interfaces().config_interface.clone())
         .await?;
     // cardwire.Gpu
     let mut power_tasks = daemon.inner.power_tasks.write().await;
@@ -109,11 +110,11 @@ async fn spawn_dbus_api(
 
     // cardwire.Mode
     object_server
-        .at(path, daemon.mode_interface.clone())
+        .at(path, daemon.interfaces().mode_interface.clone())
         .await?;
     // Cardwire logger
     object_server
-        .at(path, daemon.logger_interface.clone())
+        .at(path, daemon.interfaces().logger_interface.clone())
         .await?;
     match object_server
         .interface::<_, crate::interface::LoggerInterface>(path)
@@ -121,6 +122,7 @@ async fn spawn_dbus_api(
     {
         Ok(logger_ref) => {
             daemon
+                .interfaces()
                 .logger_interface
                 .signal_emitter
                 .get_or_init(|| logger_ref.signal_emitter().to_owned());
@@ -134,7 +136,7 @@ async fn spawn_dbus_api(
 
     // Cardwire Smart Policy
     object_server
-        .at(path, daemon.smart_policy_interface.clone())
+        .at(path, daemon.interfaces().smart_policy_interface.clone())
         .await?;
     match object_server
         .interface::<_, crate::interface::SmartPolicyInterface>(path)
@@ -142,6 +144,7 @@ async fn spawn_dbus_api(
     {
         Ok(smart_ref) => {
             daemon
+                .interfaces()
                 .smart_policy_interface
                 .new_app_signal
                 .get_or_init(|| smart_ref.signal_emitter().to_owned());
@@ -157,10 +160,13 @@ async fn spawn_dbus_api(
     // drop gpu list to prevent deadlock
     drop(gpu_interfaces);
     // give the server to the debug interface
-    daemon.debug_interface.object_server = Some(object_server.to_owned());
+    daemon
+        .inner
+        .object_server
+        .get_or_init(|| object_server.to_owned());
     // cardwire.Debug
     object_server
-        .at(path, daemon.debug_interface.clone())
+        .at(path, daemon.interfaces().debug_interface.clone())
         .await?;
     Ok(())
 }
