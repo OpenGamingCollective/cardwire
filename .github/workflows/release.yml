@@ -27,7 +27,7 @@ jobs:
             extra-trusted-public-keys = cardwire.cachix.org-1:7+C7X4MVLz+IIQ/S0ZmMgEA/0ZL89kQytaUAA1cNLYA=
       - name: Build Debian package
         env:
-          PACKAGE: ${{ github.ref_name == 'vnightly' && 'debian-nightly' || 'debian' }}
+          PACKAGE: ${{ startsWith(github.ref_name, 'nightly-') && 'debian-nightly' || 'debian' }}
         run: nix build .#$PACKAGE
       - name: Find deb filename
         id: deb
@@ -58,7 +58,7 @@ jobs:
             extra-trusted-public-keys = cardwire.cachix.org-1:7+C7X4MVLz+IIQ/S0ZmMgEA/0ZL89kQytaUAA1cNLYA=
       - name: Build Arch package
         env:
-          PACKAGE: ${{ github.ref_name == 'vnightly' && 'archlinux-nightly' || 'archlinux' }}
+          PACKAGE: ${{ startsWith(github.ref_name, 'nightly-') && 'archlinux-nightly' || 'archlinux' }}
         run: nix build .#$PACKAGE
       - name: Find pkg filename
         id: pkg
@@ -73,15 +73,12 @@ jobs:
           if-no-files-found: error
   Release:
     name: Release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/nightly-')
     needs: [Debian, ArchLinux]
     runs-on: ubuntu-latest
     permissions:
       contents: write  # action-gh-release publishes the release
     steps:
-      - name: Get date
-        id: date
-        run: echo "date=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
       - name: Download all artifacts
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v4.2.2
         with:
@@ -90,11 +87,26 @@ jobs:
       - name: Upload assets and publish release
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3  # v3.0.4
         with:
-          name: ${{ github.ref_name == 'vnightly' && format('Nightly {0}', steps.date.outputs.date) || github.ref_name }}
-          generate_release_notes: ${{ github.ref_name == 'vnightly' }}
-          draft: ${{ github.ref_name != 'vnightly' }}
-          prerelease: ${{ github.ref_name == 'vnightly' }}
+          name: ${{ github.ref_name }}
+          generate_release_notes: ${{ startsWith(github.ref_name, 'nightly-') }}
+          draft: ${{ !startsWith(github.ref_name, 'nightly-') }}
+          prerelease: ${{ startsWith(github.ref_name, 'nightly-') }}
           files: |
             artifacts/*.deb
             artifacts/*.pkg.tar.zst
           fail_on_unmatched_files: true
+      - name: Delete previous nightlies
+        if: startsWith(github.ref_name, 'nightly-')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURRENT: ${{ github.ref_name }}
+        run: |-
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName \
+            --jq '.[].tagName | select(startswith("nightly-"))' |
+          while read -r tag; do
+            [ "$tag" = "$CURRENT" ] && continue
+            echo "Deleting release $tag"
+            gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$tag" \
+              || echo "::warning::could not delete tag $tag"
+          done
