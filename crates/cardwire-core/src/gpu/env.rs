@@ -40,14 +40,16 @@ pub fn gpu_env(
     let mut env = Vec::new();
 
     // Cardwire-specific routing variable
-    if env_type.with_cardwire() && gpu_count == 2 && is_discrete {
-        // Dual-GPU hybrid setup: force offloaded process onto dGPU
-        env.push("CARDWIRE_FORCE_DGPU".to_string());
-        env.push("1".to_string());
-    } else {
-        // Multi-GPU (3+) or secondary iGPU: route using explicit GPU ID
-        env.push("CARDWIRE_FORCE_GPU".to_string());
-        env.push(gpu_id.to_string());
+    if env_type.with_cardwire() {
+        if gpu_count == 2 && is_discrete {
+            // Dual-GPU hybrid setup: force offloaded process onto dGPU
+            env.push("CARDWIRE_FORCE_DGPU".to_string());
+            env.push("1".to_string());
+        } else {
+            // Multi-GPU (3+) or secondary iGPU: route using explicit GPU ID
+            env.push("CARDWIRE_FORCE_GPU".to_string());
+            env.push(gpu_id.to_string());
+        }
     }
 
     if env_type.with_switcheroo() {

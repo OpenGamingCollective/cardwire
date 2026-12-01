@@ -120,7 +120,8 @@ impl DaemonManager {
             ModeInterface::build(Arc::clone(&context), Arc::clone(&zbus_interfaces)).await?;
         let debug_interface =
             DebugInterface::build(Arc::clone(&context), Arc::clone(&zbus_interfaces))?;
-        let config_interface = ConfigInterface::build(Arc::clone(&context))?;
+        let config_interface =
+            ConfigInterface::build(Arc::clone(&context), Arc::clone(&zbus_interfaces))?;
 
         let interfaces = ZbusInterfaces {
             mode_interface,
