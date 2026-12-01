@@ -11,7 +11,7 @@ concurrency:
 jobs:
   auto-assign:
     name: Auto-assign issue
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     permissions:
       issues: write  # auto-assign-issue edits the issue's assignees
     steps:

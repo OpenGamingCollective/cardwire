@@ -12,7 +12,7 @@ concurrency:
 jobs:
   prepare:
     name: Prepare
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     outputs:
       run_nix_vm: ${{ steps.files.outputs.run_nix_vm }}
       run_rust_checks: ${{ steps.files.outputs.run_rust_checks }}
@@ -69,7 +69,7 @@ jobs:
             }
   rust-lint:
     name: Rust Lint
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     needs: [prepare]
     permissions:
       contents: read
@@ -85,7 +85,7 @@ jobs:
         run: nix develop .# --command just lint
   rust-test:
     name: Rust Test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     needs: [prepare]
     permissions:
       contents: read
@@ -101,7 +101,7 @@ jobs:
         run: nix develop .# --command just test
   rust-format:
     name: Rust Format
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     needs: [prepare]
     permissions:
       contents: read
@@ -117,7 +117,7 @@ jobs:
         run: nix develop .# --command just fmt-ci
   vm-test:
     name: VM Test (${{ matrix.vm }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     needs: [prepare]
     if: ${{ !failure() && !cancelled() && needs.prepare.outputs.run_nix_vm == 'true' }}
     strategy:
@@ -138,7 +138,7 @@ jobs:
           VM: ${{ matrix.vm }}
   mdbook-test:
     name: mdBook Test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     needs: [prepare]
     if: needs.prepare.outputs.run_mdbook_check == 'true'
     env:
@@ -152,7 +152,7 @@ jobs:
         run: nix develop .# --command mdbook test
   yamlfmt:
     name: YAML Format
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     needs: [prepare]
     if: needs.prepare.outputs.run_yaml_checks == 'true'
     steps:
@@ -164,7 +164,7 @@ jobs:
         run: nix develop -c treefmt -f yamlfmt ./ --ci
   zizmor:
     name: Zizmor
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     needs: [prepare]
     if: needs.prepare.outputs.run_yaml_checks == 'true'
     steps:

@@ -75,7 +75,7 @@ jobs:
     name: Release
     if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/nightly-')
     needs: [Debian, ArchLinux]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     permissions:
       contents: write  # action-gh-release publishes the release
     steps:
