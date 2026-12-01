@@ -84,17 +84,23 @@ jobs:
         with:
           path: artifacts
           merge-multiple: true
-      - name: Upload assets and publish release
+      - name: Upload assets and draft release
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3  # v3.0.4
         with:
           name: ${{ github.ref_name }}
           generate_release_notes: ${{ startsWith(github.ref_name, 'nightly-') }}
-          draft: ${{ !startsWith(github.ref_name, 'nightly-') }}
+          draft: true
           prerelease: ${{ startsWith(github.ref_name, 'nightly-') }}
           files: |
             artifacts/*.deb
             artifacts/*.pkg.tar.zst
           fail_on_unmatched_files: true
+      - name: Publish nightly release
+        if: startsWith(github.ref_name, 'nightly-')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=true
       - name: Delete previous nightlies
         if: startsWith(github.ref_name, 'nightly-')
         env:
