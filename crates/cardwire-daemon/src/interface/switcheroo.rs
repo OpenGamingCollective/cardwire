@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::HashMap,
     sync::{Arc, OnceLock},
 };
 
@@ -36,12 +36,10 @@ impl SwitcherooInterface {
         };
 
         let (has_dual_gpu, num_gpus, gpus) = {
-            let gpu_list = self.daemon.gpu_list.read().await;
-            let mode = self.daemon.mode_state.read().await.mode();
             (
-                Self::internal_has_dual_gpus(&gpu_list, mode).await,
-                Self::internal_num_gpus(&gpu_list, mode).await,
-                Self::internal_gpus(&gpu_list, mode).await,
+                self.internal_has_dual_gpus().await,
+                self.internal_num_gpus().await,
+                self.internal_gpus().await,
             )
         };
 
@@ -71,23 +69,20 @@ impl SwitcherooInterface {
     }
 
     /// true if exactly two GPUs are visible, see has_dual_gpu()
-    async fn internal_has_dual_gpus(
-        gpu_list: &BTreeMap<usize, Arc<GpuInterface>>,
-        mode: Modes,
-    ) -> bool {
-        Self::internal_num_gpus(gpu_list, mode).await == 2
+    async fn internal_has_dual_gpus(&self) -> bool {
+        self.internal_num_gpus().await == 2
     }
 
     /// number of visible GPUs, see num_gpus()
-    async fn internal_num_gpus(gpu_list: &BTreeMap<usize, Arc<GpuInterface>>, mode: Modes) -> u32 {
-        Self::internal_gpus(gpu_list, mode).await.len() as u32
+    async fn internal_num_gpus(&self) -> u32 {
+        self.internal_gpus().await.len() as u32
     }
 
     /// Build the GPUs map from a gpu list and a mode, see gpus()
-    async fn internal_gpus(
-        gpu_list: &BTreeMap<usize, Arc<GpuInterface>>,
-        mode: Modes,
-    ) -> Vec<HashMap<&'static str, OwnedVariant>> {
+    async fn internal_gpus(&self) -> Vec<HashMap<&'static str, OwnedVariant>> {
+        let mode = { self.daemon.mode_state.read().await.mode() };
+        let gpu_list = self.daemon.gpu_list.read().await;
+
         let should_keep = async |gpu: &Arc<GpuInterface>| -> bool {
             if gpu.device.is_available() && !gpu.block().await.unwrap_or(true) {
                 return true;
@@ -122,7 +117,7 @@ impl SwitcherooInterface {
                 gpu.id,
                 gpu.device.gpu_vendor(),
                 gpu.device.pci().pci_address(),
-                EnvType::All,
+                self.env_type(),
             );
 
             let env_val = Variant::from(env_vars);
@@ -147,29 +142,37 @@ impl SwitcherooInterface {
         }
         vec
     }
+
+    fn env_type(&self) -> EnvType {
+        let switcheroo_config = self.daemon.config.load().switcheroo.clone();
+        if switcheroo_config.cardwire_envs && switcheroo_config.switcheroo_envs {
+            EnvType::All
+        } else if switcheroo_config.cardwire_envs && !switcheroo_config.switcheroo_envs {
+            EnvType::Cardwire
+        } else if !switcheroo_config.cardwire_envs && switcheroo_config.switcheroo_envs {
+            EnvType::Switcheroo
+        } else {
+            // If they are both false we stil give All, if the user does not want ENVs at all they can just disable switcheroo
+            EnvType::All
+        }
+    }
 }
 
 #[interface(name = "net.hadess.SwitcherooControl")]
 impl SwitcherooInterface {
     #[zbus(property, name = "HasDualGpu")]
     pub async fn has_dual_gpu(&self) -> bool {
-        let gpu_list = self.daemon.gpu_list.read().await;
-        let mode = self.daemon.mode_state.read().await.mode();
-        Self::internal_has_dual_gpus(&gpu_list, mode).await
+        self.internal_has_dual_gpus().await
     }
 
     #[zbus(property, name = "NumGPUs")]
     pub async fn num_gpus(&self) -> u32 {
-        let gpu_list = self.daemon.gpu_list.read().await;
-        let mode = self.daemon.mode_state.read().await.mode();
-        Self::internal_num_gpus(&gpu_list, mode).await
+        self.internal_num_gpus().await
     }
 
     #[zbus(property, name = "GPUs")]
     pub async fn gpus(&self) -> Vec<HashMap<&'static str, OwnedVariant>> {
-        let gpu_list = self.daemon.gpu_list.read().await;
-        let mode = self.daemon.mode_state.read().await.mode();
-        Self::internal_gpus(&gpu_list, mode).await
+        self.internal_gpus().await
     }
 }
 
