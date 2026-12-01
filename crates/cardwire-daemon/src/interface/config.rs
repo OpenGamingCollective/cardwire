@@ -1,6 +1,13 @@
-use std::{io::ErrorKind, sync::Arc};
+use std::{
+    io::ErrorKind,
+    sync::{Arc, OnceLock},
+};
 
-use crate::{Result, interface::DaemonContext};
+use crate::{
+    Result,
+    interface::{DaemonContext, ZbusInterfaces, gpu::FdoResultExt},
+};
+use anyhow::Context;
 use arc_swap::ArcSwapAny;
 use cardwire_config::config::CardwireConfig;
 use cardwire_core::modes::types::Modes;
@@ -13,14 +20,19 @@ use zbus::{fdo, interface};
 pub struct ConfigInterface {
     config: Arc<ArcSwapAny<Arc<CardwireConfig>>>,
     config_write_lock: Arc<Mutex<()>>,
-    pub daemon: Arc<DaemonContext>,
+    daemon: Arc<DaemonContext>,
+    zbus_interfaces: Arc<OnceLock<ZbusInterfaces>>,
 }
 impl ConfigInterface {
-    pub fn build(daemon: Arc<DaemonContext>) -> Result<ConfigInterface> {
+    pub fn build(
+        daemon: Arc<DaemonContext>,
+        zbus_interfaces: Arc<OnceLock<ZbusInterfaces>>,
+    ) -> Result<ConfigInterface> {
         Ok(Self {
             config: daemon.config.clone(),
             config_write_lock: Arc::default(),
             daemon,
+            zbus_interfaces,
         })
     }
 }
@@ -197,6 +209,17 @@ impl ConfigInterface {
     #[zbus(property)]
     pub async fn set_switcheroo_enabled(&mut self, state: bool) -> fdo::Result<()> {
         let _lock = self.config_write_lock.lock().await;
+        let switcheroo = &self
+            .zbus_interfaces
+            .get()
+            .context("zbus interfaces are not initialized")
+            .into_fdo()?
+            .switcheroo_interface;
+        if state {
+            switcheroo.start().await.into_fdo()?;
+        } else {
+            switcheroo.stop().await.into_fdo()?;
+        }
         self.config.rcu(|curr| {
             let mut new = (**curr).clone();
             new.switcheroo.enabled = state;
