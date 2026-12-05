@@ -1,52 +1,43 @@
-use crate::{
-    core::{
-        env::compute_switcheroo_env, gpu::{GpuEnumerator, GpuVendor}, inode::exp_nvidia_inodes, pci::{self, DbusPciDevice, PciDevice}
-    }, file::CardwireConfig, interface::SwitcherooInterface, tasks::watch_power_state
+use crate::{interface::ZbusInterfaces, tasks::watch_power_state};
+use cardwire_config::state::CardwireModeState;
+use cardwire_core::{
+    gpu::{
+        enumerator::GpuEnumerator,
+        env::{EnvType, gpu_env},
+        inode::exp_nvidia_inodes,
+        models::GpuVendor,
+    },
+    modes::types::Modes,
+    pci::pci_device::read_pci_devices,
 };
-use cardwire_ebpf_userspace::{EbpfBlocker, InodeKey};
+use cardwire_dbus::types::DbusPciDevice;
+use cardwire_ebpf_userspace::InodeKey;
 use log::{error, info, warn};
 use std::{
-    collections::{BTreeMap, HashSet}, sync::Arc
+    collections::{BTreeMap, HashSet},
+    sync::{Arc, OnceLock},
 };
-use tokio::{sync::RwLock, task};
+use tokio::task;
 use zbus::{fdo, interface};
 
 use crate::{
-    Result, file::{CardwireGpuState, CardwireModeState}, interface::{DaemonContext, GpuInterface, ModeInterface, Modes}
+    Result,
+    interface::{DaemonContext, GpuInterface},
 };
 
 #[derive(Clone)]
-#[allow(dead_code)]
 pub struct DebugInterface {
-    pub mode_state: Arc<RwLock<CardwireModeState>>,
-    pub mode_interface: ModeInterface,
-    pub gpu_state: Arc<RwLock<CardwireGpuState>>,
-    pub gpu_list: Arc<RwLock<BTreeMap<usize, Arc<GpuInterface>>>>,
-    pub config: Arc<RwLock<CardwireConfig>>,
-    pub blocker: Arc<RwLock<EbpfBlocker>>,
-    pub pci_list: Arc<RwLock<BTreeMap<String, PciDevice>>>,
-    pub object_server: Option<zbus::ObjectServer>,
-    pub power_tasks: Arc<RwLock<BTreeMap<usize, task::JoinHandle<Result<()>>>>>,
-    pub switcheroo: SwitcherooInterface,
+    pub daemon: Arc<DaemonContext>,
+    pub zbus_interfaces: Arc<OnceLock<ZbusInterfaces>>,
 }
 impl DebugInterface {
     pub fn build(
-        context: &DaemonContext,
-        mode_interface: ModeInterface,
-        object_server: Option<zbus::ObjectServer>,
-        switcheroo: SwitcherooInterface,
+        daemon: Arc<DaemonContext>,
+        zbus_interfaces: Arc<OnceLock<ZbusInterfaces>>,
     ) -> Result<DebugInterface> {
         Ok(DebugInterface {
-            mode_state: context.mode_state.clone(),
-            mode_interface,
-            gpu_state: context.gpu_state.clone(),
-            gpu_list: context.gpu_list.clone(),
-            config: context.config.clone(),
-            blocker: context.blocker.clone(),
-            pci_list: context.pci_list.clone(),
-            object_server,
-            power_tasks: context.power_tasks.clone(),
-            switcheroo,
+            daemon,
+            zbus_interfaces,
         })
     }
 
@@ -56,7 +47,7 @@ impl DebugInterface {
     /// write is returned: the block would be advertised but not enforced
     pub async fn sync_nvidia_inodes(&self) -> Result<()> {
         let target = {
-            let gpu_list = self.gpu_list.read().await;
+            let gpu_list = self.daemon.gpu_list.read().await;
             gpu_list
                 .iter()
                 .find(|(_, gpu)| {
@@ -79,7 +70,7 @@ impl DebugInterface {
             None => Vec::new(),
         };
 
-        let mut blocker = self.blocker.write().await;
+        let mut blocker = self.daemon.ebpf.write().await;
         match target {
             Some(gpu_id) => blocker.sync_exp_inodes(inodes, gpu_id),
             None => blocker.clear_exp_inodes(),
@@ -89,7 +80,7 @@ impl DebugInterface {
 
     async fn drop_unclaimed_inodes(&self, previous: Vec<InodeKey>) {
         let claimed: HashSet<InodeKey> = {
-            let gpu_interfaces = self.gpu_list.read().await;
+            let gpu_interfaces = self.daemon.gpu_list.read().await;
             let mut claimed = HashSet::new();
             for gpu in gpu_interfaces.values() {
                 claimed.extend(gpu.pushed_inodes().await);
@@ -97,7 +88,7 @@ impl DebugInterface {
             claimed
         };
 
-        let mut blocker = self.blocker.write().await;
+        let mut blocker = self.daemon.ebpf.write().await;
         for stale in previous.iter().filter(|key| !claimed.contains(key)) {
             if let Err(err) = blocker.remove_inode(*stale) {
                 warn!("failed to drop stale inode {:?}: {}", stale, err);
@@ -113,7 +104,7 @@ impl DebugInterface {
     /// if the pci devices changed and a new GPU is found, clear the eBPF Maps and refresh the GPUs
     /// inodes
     pub async fn get_pci_devices(&self) -> fdo::Result<BTreeMap<String, DbusPciDevice>> {
-        let pci_list = &self.pci_list.read().await;
+        let pci_list = &self.daemon.pci_list.read().await;
         let mut dbus_list: BTreeMap<String, DbusPciDevice> = BTreeMap::new();
         for (id, pci) in pci_list.iter() {
             dbus_list.insert(id.clone(), DbusPciDevice::from(pci));
@@ -123,19 +114,18 @@ impl DebugInterface {
     pub async fn refresh_gpu(&self) -> fdo::Result<()> {
         // read a new pci list, if it's different than the current one, refresh the gpus, else do
         // nothing
-        let new_pci_list =
-            pci::read_pci_devices().map_err(|err| fdo::Error::Failed(err.to_string()))?;
-        let mut pci_list = self.pci_list.write().await;
+        let new_pci_list = read_pci_devices().map_err(|err| fdo::Error::Failed(err.to_string()))?;
+        let mut pci_list = self.daemon.pci_list.write().await;
         let changed = new_pci_list != *pci_list;
-        if changed && let Some(object_server) = &self.object_server {
+        if changed && let Some(object_server) = &self.daemon.object_server.get() {
             info!("pci list changed, refreshing the internal gpu list");
             // Overwrite old list, drop the lock before the blocking rebuild
             *pci_list = new_pci_list.clone();
             drop(pci_list);
 
             // lock the importants components
-            let mut gpu_interfaces = self.gpu_list.write().await;
-            let mut power_tasks = self.power_tasks.write().await;
+            let mut gpu_interfaces = self.daemon.gpu_list.write().await;
+            let mut power_tasks = self.daemon.power_tasks.write().await;
 
             // get rid of the old gpu api and the old tasks
             let mut previous_inodes: Vec<InodeKey> = Vec::new();
@@ -159,25 +149,24 @@ impl DebugInterface {
                 .iter()
                 .filter(|(_, gpu)| gpu.is_available())
                 .count();
+
             for (id, device) in new_gpu_list {
-                let gpu_env = compute_switcheroo_env(
+                let gpu_env = gpu_env(
                     gpu_count,
                     device.is_default(),
                     device.is_discrete(),
                     id as u32,
                     device.gpu_vendor(),
                     device.pci().pci_address(),
+                    EnvType::All,
                 );
 
                 let gpu = GpuInterface::build(
                     id as u32,
                     device,
                     gpu_env,
-                    Arc::clone(&self.blocker),
-                    Arc::clone(&self.pci_list),
-                    Arc::clone(&self.gpu_state),
-                    Arc::clone(&self.mode_state),
-                    self.switcheroo.clone(),
+                    self.daemon.clone(),
+                    self.zbus_interfaces.clone(),
                 )
                 .map_err(|err| fdo::Error::Failed(err.to_string()))?;
 
@@ -216,12 +205,18 @@ impl DebugInterface {
                 }
             };
             if let Err(e) = self
+                .zbus_interfaces
+                .get()
+                .unwrap()
                 .mode_interface
                 .internal_set_mode(requested, false)
                 .await
             {
                 warn!("failed to re-apply mode on hotplug, falling back to hybrid: {e}");
                 if let Err(fb) = self
+                    .zbus_interfaces
+                    .get()
+                    .unwrap()
                     .mode_interface
                     .internal_set_mode(Modes::Hybrid, false)
                     .await
@@ -237,7 +232,12 @@ impl DebugInterface {
                     err
                 );
             }
-            self.switcheroo.emit_gpu_list_changed().await;
+            self.zbus_interfaces
+                .get()
+                .unwrap()
+                .switcheroo_interface
+                .emit_gpu_list_changed()
+                .await;
         }
 
         Ok(())

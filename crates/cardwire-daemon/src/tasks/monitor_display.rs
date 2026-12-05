@@ -4,19 +4,23 @@
 //! the effective mode is temporarily changed to Hybrid and restored after the display disconnects.
 
 use std::{
-    collections::{BTreeMap, HashSet}, sync::{
-        Arc, atomic::{AtomicBool, Ordering}
-    }, time::Duration
+    collections::{BTreeMap, HashSet},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
 };
 
+use cardwire_config::state::CardwireModeState;
+use cardwire_core::{gpu::generic::display::is_gpu_active, modes::types::Modes};
 use log::warn;
 use tokio::{
-    io::{Interest, unix::AsyncFd}, sync::RwLock
+    io::{Interest, unix::AsyncFd},
+    sync::RwLock,
 };
 
-use crate::{
-    core::gpu::is_gpu_active, file::CardwireModeState, interface::{GpuInterface, ModeInterface, Modes}
-};
+use crate::interface::{GpuInterface, ModeInterface};
 
 // Give connector status files time to settle after a burst of DRM uevents.
 const DISPLAY_DEBOUNCE: Duration = Duration::from_millis(250);
@@ -121,7 +125,10 @@ async fn run_display_monitor(
     external_display_switch: Arc<AtomicBool>,
 ) -> zbus::Result<()> {
     let drm_monitor = udev::MonitorBuilder::new()?.match_subsystem("drm")?;
-    let drm_fd = AsyncFd::new(drm_monitor.listen()?)?;
+    // SAFETY: MonitorSocket owns its fd and keeps it open for the AsyncFd lifetime
+    let drm_fd =
+        unsafe { AsyncFd::register_with_interest(drm_monitor.listen()?, Interest::READABLE) }
+            .map_err(std::io::Error::other)?;
     let mut retry = tokio::time::interval(RETRY_INTERVAL);
     retry.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut cards_seen: HashSet<u32> = HashSet::new();

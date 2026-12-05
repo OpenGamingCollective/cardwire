@@ -1,26 +1,27 @@
+---
 name: CICD
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
 permissions:
   contents: read
-  pull-requests: read
-
+  pull-requests: read  # prepare job reads the changed files of the PR
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
-
 jobs:
   prepare:
-    runs-on: ubuntu-latest
+    name: Prepare
+    runs-on: ubuntu-26.04
     outputs:
       run_nix_vm: ${{ steps.files.outputs.run_nix_vm }}
       run_rust_checks: ${{ steps.files.outputs.run_rust_checks }}
+      run_yaml_checks: ${{ steps.files.outputs.run_yaml_checks }}
       run_mdbook_check: ${{ steps.files.outputs.run_mdbook_check }}
     steps:
       - name: Determine changed files
         id: files
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3  # v9.0.0
         with:
           script: |
             const files = (await github.paginate(github.rest.pulls.listFiles, {
@@ -31,21 +32,26 @@ jobs:
 
             const isDraft = context.payload.pull_request.draft;
 
-            const needsVMTest = !isDraft && files.some(file => 
-              file.endsWith('.rs') || 
+            const needsVMTest = !isDraft && files.some(file =>
+              file.endsWith('.rs') ||
               file.includes('.nix') ||
               file.includes('flake.lock') ||
-              file.includes('Cargo.toml') || 
+              file.includes('Cargo.toml') ||
               file.includes('Cargo.lock')
             );
 
-            const needsMdBookCheck = files.some(file => 
+            const needsMdBookCheck = files.some(file =>
               file.startsWith('docs/')
             );
 
-            const needsRustQuality = files.some(file => 
+            const needsYamlCheck = files.some(file =>
+              file.includes('.yml') ||
+              file.includes('.yaml')
+            );
+
+            const needsRustQuality = files.some(file =>
               file.endsWith('.rs') ||
-              file.includes('Cargo.toml') || 
+              file.includes('Cargo.toml') ||
               file.includes('Cargo.lock')
             );
 
@@ -58,87 +64,60 @@ jobs:
             if (needsMdBookCheck) {
               core.setOutput('run_mdbook_check', 'true');
             }
-
+            if (needsYamlCheck) {
+              core.setOutput('run_yaml_checks', 'true');
+            }
   rust-lint:
     name: Rust Lint
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     needs: [prepare]
     permissions:
       contents: read
-      pull-requests: read
-      checks: write
     if: needs.prepare.outputs.run_rust_checks == 'true'
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install system dependencies
-        run: sudo apt-get update && sudo apt-get install -y clang libbpf-dev libudev-dev pkg-config gcc-multilib libegl1-mesa-dev libvulkan-dev libglvnd-dev libwayland-dev libxkbcommon-dev libx11-dev libxcb1-dev libx11-xcb-dev
-      - name: Install Nightly Rust (for aya-ebpf)
-        uses: dtolnay/rust-toolchain@nightly
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          toolchain: nightly-2026-08-12
-          components: rust-src
-      - name: Install Stable Rust
-        uses: dtolnay/rust-toolchain@eac0f66a48bc4b70a10b9acd4c4e930f835d95ff # 1.95.0
-        with:
-          components: clippy
-      - uses: cargo-bins/cargo-binstall@7bebc2e59eb8820162b7ac8f62a92bfdb2732447 # v1.25.1
-        with:
-          version: "1.21.1"
-      - name: Install bpf-linker
-        run: cargo binstall --version 0.11.0 --locked --no-confirm bpf-linker 
-      - name: Clippy Workspace
-        uses: auguwu/clippy-action@9817d076b82df0194935be9db6154c56ac07b317 # 1.5.0
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          check-args: --all-targets --all-features
-          args: -D warnings
+          persist-credentials: false
+      - name: Remove preinstalled Rust
+        run: rm -rf ~/.cargo ~/.rustup
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086  # v31.11.5
+      - name: Cargo Clippy
+        run: nix develop .# --command just lint
   rust-test:
     name: Rust Test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     needs: [prepare]
     permissions:
       contents: read
     if: needs.prepare.outputs.run_rust_checks == 'true'
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install system dependencies
-        run: sudo apt-get update && sudo apt-get install -y clang libbpf-dev libudev-dev pkg-config gcc-multilib libegl1-mesa-dev libvulkan-dev libglvnd-dev libwayland-dev libxkbcommon-dev libx11-dev libxcb1-dev libx11-xcb-dev
-      - name: Install Nightly Rust (for aya-ebpf)
-        uses: dtolnay/rust-toolchain@nightly
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          toolchain: nightly-2026-08-12
-          components: rust-src
-      - name: Install Stable Rust
-        uses: dtolnay/rust-toolchain@eac0f66a48bc4b70a10b9acd4c4e930f835d95ff # 1.95.0
-      - uses: cargo-bins/cargo-binstall@7bebc2e59eb8820162b7ac8f62a92bfdb2732447 # v1.25.1
-        with:
-          version: "1.21.1"
-      - name: Install bpf-linker
-        run: cargo binstall bpf-linker
-      - name: Test code
-        run: cargo test
+          persist-credentials: false
+      - name: Remove preinstalled Rust
+        run: rm -rf ~/.cargo ~/.rustup
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086  # v31.11.5
+      - name: Cargo Test
+        run: nix develop .# --command just test
   rust-format:
     name: Rust Format
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     needs: [prepare]
     permissions:
       contents: read
-      pull-requests: write
     if: needs.prepare.outputs.run_rust_checks == 'true'
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@nightly # Nightly
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          components: rustfmt
-      - name: Format code
-        run: cargo +nightly fmt --all --check
-      - name: Suggest formatting changes
-        uses: reviewdog/action-suggester@c387862ad6765a9729f2b40ee4d8b5769f2145c7 # v1.26.1
-        with:
-          tool_name: rustfmt
+          persist-credentials: false
+      - name: Remove preinstalled Rust
+        run: rm -rf ~/.cargo ~/.rustup
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086  # v31.11.5
+      - name: Cargo Format
+        run: nix develop .# --command just fmt-ci
   vm-test:
     name: VM Test (${{ matrix.vm }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     needs: [prepare]
     if: ${{ !failure() && !cancelled() && needs.prepare.outputs.run_nix_vm == 'true' }}
     strategy:
@@ -146,31 +125,52 @@ jobs:
       matrix:
         vm: [vm-ci-2gpu, vm-ci-3gpu, vm-ci-15gpu]
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: determinateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
-      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
+      - uses: determinateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa  # v23
+      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866  # v17
         with:
           name: cardwire
           authToken: '${{ secrets.CACHIX_AUTH_TOKEN }}'
-      - run: nix build .#checks.x86_64-linux.${{ matrix.vm }}
+      - run: nix build .#checks.x86_64-linux.$VM
+        env:
+          VM: ${{ matrix.vm }}
   mdbook-test:
-    runs-on: ubuntu-latest
+    name: mdBook Test
+    runs-on: ubuntu-26.04
     needs: [prepare]
     if: needs.prepare.outputs.run_mdbook_check == 'true'
     env:
       MDBOOK_VERSION: 0.5.2
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install mdBook
-        run: |
-          curl --proto '=https' --tlsv1.2 https://sh.rustup.rs -sSf -y | sh
-          rustup update
-          cargo install --version ${MDBOOK_VERSION} mdbook
-          cargo install mdbook-mermaid
-      - name: Test Pages
-        id: pages
-        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
-      - name: Test with mdBook
-        run: mdbook test
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086  # v31.11.5
+      - name: mdBook Test
+        run: nix develop .# --command mdbook test
+  yamlfmt:
+    name: YAML Format
+    runs-on: ubuntu-26.04
+    needs: [prepare]
+    if: needs.prepare.outputs.run_yaml_checks == 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086  # v31.11.5
+      - name: YAML format
+        run: nix develop -c treefmt -f yamlfmt ./ --ci
+  zizmor:
+    name: Zizmor
+    runs-on: ubuntu-26.04
+    needs: [prepare]
+    if: needs.prepare.outputs.run_yaml_checks == 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086  # v31.11.5
+      - name: Zizmor
+        run: nix develop -c zizmor .github/ --format github -p

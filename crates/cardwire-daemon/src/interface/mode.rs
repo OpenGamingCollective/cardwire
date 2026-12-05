@@ -1,27 +1,24 @@
 //! Define the mode dbus
-use crate::{
-    Result, core::{
-        errors::CardwireError, gpu::{start_nvidia_powerd, stop_nvidia_powerd}
-    }, file::{CardwireConfig, CardwireGpuState, CardwireModeState}, interface::{DaemonContext, GpuInterface, SwitcherooInterface}, types::SystemType
-};
-use aya::maps::Array as AyaArray;
-use log::{error, info, warn};
-use std::{
-    collections::BTreeMap, sync::{Arc, OnceLock}
-};
-use tokio::{
-    sync::{Mutex, RwLock}, task
-};
-use zbus::{fdo, interface, object_server::SignalEmitter};
+use crate::interface::{DaemonContext, ZbusInterfaces};
 
-pub use crate::types::Modes;
+use anyhow::Result;
+
+use aya::maps::Array as AyaArray;
+use cardwire_core::{
+    gpu::{
+        models::GpuType,
+        vendor_specific::nvidia::{start_nvidia_powerd, stop_nvidia_powerd},
+    },
+    modes::types::Modes,
+    system_type::types::SystemType,
+};
+use log::{error, info, warn};
+use std::sync::{Arc, OnceLock};
+use tokio::{sync::Mutex, task};
+use zbus::{fdo, interface, object_server::SignalEmitter};
 
 #[derive(Clone)]
 pub struct ModeInterface {
-    mode_state: Arc<RwLock<CardwireModeState>>,
-    gpu_state: Arc<RwLock<CardwireGpuState>>,
-    gpu_list: Arc<RwLock<BTreeMap<usize, Arc<GpuInterface>>>>,
-    config: Arc<RwLock<CardwireConfig>>,
     mode_map: Arc<Mutex<AyaArray<aya::maps::MapData, u8>>>,
     // Mutex to serialize mode transitions
     transition: Arc<Mutex<()>>,
@@ -30,27 +27,26 @@ pub struct ModeInterface {
     // Signal emitter for mode changes (used by background tasks), populated once the interface is
     // served
     pub signal_emitter: Arc<OnceLock<SignalEmitter<'static>>>,
-    pub switcheroo_int: SwitcherooInterface,
+    pub daemon: Arc<DaemonContext>,
+    pub zbus_interfaces: Arc<OnceLock<ZbusInterfaces>>,
 }
 
 impl ModeInterface {
     pub async fn build(
-        context: &DaemonContext,
-        switcheroo_int: SwitcherooInterface,
+        daemon: Arc<DaemonContext>,
+        zbus_interfaces: Arc<OnceLock<ZbusInterfaces>>,
     ) -> Result<ModeInterface> {
-        let mut blocker = context.blocker.write().await;
+        let mut blocker = daemon.ebpf.write().await;
         let mode_map: aya::maps::Array<aya::maps::MapData, u8> = blocker.get_mode_map()?;
         let mode_map = Arc::new(Mutex::new(mode_map));
+        drop(blocker);
         Ok(ModeInterface {
-            mode_state: context.mode_state.clone(),
-            gpu_state: context.gpu_state.clone(),
-            gpu_list: context.gpu_list.clone(),
-            config: context.config.clone(),
             mode_map,
             transition: Arc::new(Mutex::new(())),
             nvidia_powerd_lock: Arc::new(Mutex::new(())),
             signal_emitter: Arc::new(OnceLock::new()),
-            switcheroo_int,
+            daemon,
+            zbus_interfaces,
         })
     }
 
@@ -59,7 +55,7 @@ impl ModeInterface {
         let mut mode_map = self.mode_map.lock().await;
         let mode: u32 = Modes::into(mode);
         mode_map
-            .set(0, mode as u8, 0)
+            .set(0, &(mode as u8), 0)
             .map_err(|err| fdo::Error::Failed(err.to_string()))
     }
 
@@ -69,7 +65,7 @@ impl ModeInterface {
         self.apply_mode(mode).await?;
         // Save
         {
-            let mut state = self.mode_state.write().await;
+            let mut state = self.daemon.mode_state.write().await;
             if let Err(e) = state.save_state(mode, save).await {
                 warn!("mode couldn't be saved to config: {e}");
             }
@@ -82,7 +78,7 @@ impl ModeInterface {
         };
 
         // Emit block_changed signal after the mode has been applied and send drm uevent
-        let gpu_list = self.gpu_list.read().await;
+        let gpu_list = self.daemon.gpu_list.read().await;
 
         for gpu in gpu_list.values().filter(|gpu| gpu.device.is_available()) {
             if let Some(emitter) = gpu.signal_emitter.get()
@@ -97,7 +93,12 @@ impl ModeInterface {
         // Drop the read lock before refreshing the switcheroo api
         drop(gpu_list);
         // Refresh the switcheroo api
-        self.switcheroo_int.emit_gpu_list_changed().await;
+        self.zbus_interfaces
+            .get()
+            .unwrap()
+            .switcheroo_interface
+            .emit_gpu_list_changed()
+            .await;
 
         match mode {
             Modes::Hybrid | Modes::Manual => {
@@ -121,8 +122,20 @@ impl ModeInterface {
 
     /// Apply a mode to GPU blocking and the eBPF map without persisting it
     pub(crate) async fn apply_mode(&self, mode: Modes) -> fdo::Result<()> {
-        let gpu_list = self.gpu_list.read().await;
-        let system_type = SystemType::from_gpulist(&gpu_list);
+        let gpu_list = self.daemon.gpu_list.read().await;
+        let gpus: Vec<(usize, bool, GpuType)> = gpu_list
+            .iter()
+            .filter(|(_, gpu)| gpu.device.is_available())
+            .map(|(id, gpu)| {
+                (
+                    *id,
+                    gpu.device.is_default(),
+                    gpu.device.device_type().clone(),
+                )
+            })
+            .collect();
+
+        let system_type = SystemType::from_gpus(&gpus);
 
         match mode {
             // Integrated and Smart modes only work on hybrid setups with a offload discrete GPU
@@ -171,10 +184,10 @@ impl ModeInterface {
                     error!("{}", error_message);
                     return Err(fdo::Error::NotSupported(error_message));
                 }
-                let config = self.config.read().await;
+                let config = self.daemon.config.load();
                 let restore_states = config.global_settings.restore_gpu_states;
                 drop(config);
-                let gpu_state = self.gpu_state.read().await;
+                let gpu_state = self.daemon.gpu_state.read().await;
                 for (id, gpu) in gpu_list.iter().filter(|(_, gpu)| gpu.device.is_available()) {
                     if gpu_state.gpu_block_state(gpu.device.pci().pci_address()) && restore_states {
                         if gpu.device.is_default() {
@@ -215,7 +228,6 @@ impl ModeInterface {
         let mode = Modes::try_from(mode).map_err(|err| fdo::Error::InvalidArgs(err.to_string()))?;
         match self.internal_set_mode(mode, true).await {
             Ok(()) => Ok(()),
-            Err(CardwireError::FdoError(err)) => Err(err),
             Err(err) => Err(fdo::Error::Failed(err.to_string())),
         }
     }
@@ -227,17 +239,29 @@ impl ModeInterface {
     /// 3 -> Smart
     #[zbus(property)]
     pub async fn mode(&self) -> fdo::Result<u32> {
-        Ok(u32::from(self.mode_state.read().await.mode()))
+        Ok(u32::from(self.daemon.mode_state.read().await.mode()))
     }
 
     // zbus method
     /// List of available modes depending of the system type
     pub async fn available_modes(&self) -> fdo::Result<Vec<Modes>> {
         let system_type = {
-            let gpu_list = self.gpu_list.read().await;
+            let gpu_list = self.daemon.gpu_list.read().await;
+            let gpus: Vec<(usize, bool, GpuType)> = gpu_list
+                .iter()
+                .filter(|(_, gpu)| gpu.device.is_available())
+                .map(|(id, gpu)| {
+                    (
+                        *id,
+                        gpu.device.is_default(),
+                        gpu.device.device_type().clone(),
+                    )
+                })
+                .collect();
 
-            SystemType::from_gpulist(&gpu_list)
+            SystemType::from_gpus(&gpus)
         };
+
         Ok(match system_type {
             SystemType::Laptop => {
                 vec![Modes::Integrated, Modes::Hybrid, Modes::Smart]

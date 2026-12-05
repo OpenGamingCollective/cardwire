@@ -2,12 +2,13 @@
 
 use std::sync::Arc;
 
+use arc_swap::ArcSwapAny;
+use cardwire_config::config::CardwireConfig;
 use log::{info, warn};
-use tokio::sync::RwLock;
 use tokio_stream::StreamExt;
 use zbus::{Connection, Result, proxy};
 
-use crate::{file::CardwireConfig, interface::ModeInterface};
+use crate::interface::ModeInterface;
 
 #[proxy(
     interface = "org.freedesktop.UPower",
@@ -19,7 +20,7 @@ trait UPower {
     fn on_battery(&self) -> Result<bool>;
 }
 pub async fn watch_battery_status(
-    config: Arc<RwLock<CardwireConfig>>,
+    config: Arc<ArcSwapAny<Arc<CardwireConfig>>>,
     mode_interface: ModeInterface,
 ) -> zbus::Result<()> {
     let connection = Connection::system().await?;
@@ -27,7 +28,7 @@ pub async fn watch_battery_status(
     let mut battery_stream = upower_proxy.receive_on_battery_changed().await;
     // only when setting is enabled
     while let Some(msg) = battery_stream.next().await {
-        let config_lock = config.read().await;
+        let config_lock = config.load();
         if !config_lock.global_settings.battery_switch.enabled {
             continue;
         }
