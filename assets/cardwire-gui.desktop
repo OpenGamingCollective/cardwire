@@ -2,30 +2,36 @@
 Version=1.0
 Name=Cardwire
 Comment=GPU Management GUI for Cardwire
+Comment[tr]=Cardwire için GPU yönetim arayüzü
 Exec=cardwire-gui
 Icon=preferences-system
 Terminal=false
 Type=Application
 Categories=System;Settings;HardwareSettings;
 Keywords=GPU;Graphics;Hardware;Management;
+Keywords[tr]=GPU;Grafik;Ekran kartı;Donanım;Yönetim;
 Actions=Hybrid;Integrated;Smart;Manual;
 
 [Desktop Action Hybrid]
 Name=Switch to Hybrid Mode
+Name[tr]=Hibrit Moda Geç
 Exec=cardwire set hybrid
 Icon=org.opengamingcollective.cardwire.tray-hybrid
 
 [Desktop Action Integrated]
 Name=Switch to Integrated Mode
+Name[tr]=Entegre Moda Geç
 Exec=cardwire set integrated
 Icon=org.opengamingcollective.cardwire.tray-integrated
 
 [Desktop Action Smart]
 Name=Switch to Smart Mode
+Name[tr]=Akıllı Moda Geç
 Exec=cardwire set smart
 Icon=org.opengamingcollective.cardwire.tray-smart
 
 [Desktop Action Manual]
 Name=Switch to Manual Mode
+Name[tr]=Manuel Moda Geç
 Exec=cardwire set manual
 Icon=org.opengamingcollective.cardwire.tray-manual
