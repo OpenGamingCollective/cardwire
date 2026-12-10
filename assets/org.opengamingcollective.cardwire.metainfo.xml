@@ -8,6 +8,7 @@
 
   <name>Cardwire</name>
   <summary>A GPU Manager for linux that uses eBPF LSM hooks to block GPUs</summary>
+  <summary xml:lang="tr">GPU'ları engellemek için eBPF LSM kancalarını kullanan bir Linux GPU yöneticisi</summary>
 
   <screenshots>
     <screenshot type="default">
@@ -18,6 +19,9 @@
   <description>
     <p>
         cardwire GUI is a GPU manager for Linux using eBPF LSM hooks to block GPUs.
+    </p>
+    <p xml:lang="tr">
+        cardwire GUI, GPU'ları engellemek için eBPF LSM kancalarını kullanan bir Linux GPU yöneticisidir.
     </p>
   </description>
 
