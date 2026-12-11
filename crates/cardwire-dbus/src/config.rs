@@ -8,32 +8,77 @@ use zbus::{Result, proxy};
 )]
 pub trait CardwireConfig {
     #[zbus(property)]
-    fn experimental_nvidia_block(&self) -> Result<bool>;
+    fn restore_gpu_states(&self) -> Result<bool>;
+    #[zbus(property)]
+    fn set_restore_gpu_states(&self, state: bool) -> Result<()>;
 
     #[zbus(property)]
-    fn set_experimental_nvidia_block(&self, state: bool) -> Result<()>;
+    fn switch_on_display(&self) -> Result<bool>;
+    #[zbus(property)]
+    fn set_switch_on_display(&self, state: bool) -> Result<()>;
 
     #[zbus(property)]
-    fn auto_apply_gpu_state(&self) -> Result<bool>;
+    fn battery_switch_enabled(&self) -> Result<bool>;
+    #[zbus(property)]
+    fn set_battery_switch_enabled(&self, state: bool) -> Result<()>;
 
     #[zbus(property)]
-    fn set_auto_apply_gpu_state(&self, state: bool) -> Result<()>;
+    fn battery_switch_ac_mode(&self) -> Result<Modes>;
+    #[zbus(property)]
+    fn set_battery_switch_ac_mode(&self, mode: Modes) -> Result<()>;
 
     #[zbus(property)]
-    fn battery_auto_switch(&self) -> Result<bool>;
+    fn battery_switch_bat_mode(&self) -> Result<Modes>;
+    #[zbus(property)]
+    fn set_battery_switch_bat_mode(&self, mode: Modes) -> Result<()>;
 
     #[zbus(property)]
-    fn set_battery_auto_switch(&self, state: bool) -> Result<()>;
+    fn advanced_nvidia_blocking(&self) -> Result<bool>;
+    #[zbus(property)]
+    fn set_advanced_nvidia_blocking(&self, state: bool) -> Result<()>;
 
     #[zbus(property)]
-    fn battery_auto_switch_mode(&self) -> Result<Modes>;
+    fn fake_drm_uevent(&self) -> Result<bool>;
+    #[zbus(property)]
+    fn set_fake_drm_uevent(&self, state: bool) -> Result<()>;
 
     #[zbus(property)]
-    fn set_battery_auto_switch_mode(&self, mode: Modes) -> Result<()>;
+    fn ebpf_enabled(&self) -> Result<bool>;
+    #[zbus(property)]
+    fn set_ebpf_enabled(&self, state: bool) -> Result<()>;
 
     #[zbus(property)]
-    fn external_display_auto_switch(&self) -> Result<bool>;
+    fn switcheroo_enabled(&self) -> Result<bool>;
+    #[zbus(property)]
+    fn set_switcheroo_enabled(&self, state: bool) -> Result<()>;
 
     #[zbus(property)]
-    fn set_external_display_auto_switch(&self, state: bool) -> Result<()>;
+    fn switcheroo_cardwire_envs(&self) -> Result<bool>;
+    #[zbus(property)]
+    fn set_switcheroo_cardwire_envs(&self, state: bool) -> Result<()>;
+
+    #[zbus(property)]
+    fn switcheroo_switcheroo_envs(&self) -> Result<bool>;
+    #[zbus(property)]
+    fn set_switcheroo_switcheroo_envs(&self, state: bool) -> Result<()>;
+
+    #[zbus(property)]
+    fn internal_whitelist_packages_managers(&self) -> Result<bool>;
+    #[zbus(property)]
+    fn set_internal_whitelist_packages_managers(&self, state: bool) -> Result<()>;
+
+    #[zbus(property)]
+    fn internal_whitelist_vfio(&self) -> Result<bool>;
+    #[zbus(property)]
+    fn set_internal_whitelist_vfio(&self, state: bool) -> Result<()>;
+
+    #[zbus(property)]
+    fn internal_whitelist_systemd(&self) -> Result<bool>;
+    #[zbus(property)]
+    fn set_internal_whitelist_systemd(&self, state: bool) -> Result<()>;
+
+    #[zbus(property)]
+    fn internal_whitelist_nvidia_powerd(&self) -> Result<bool>;
+    #[zbus(property)]
+    fn set_internal_whitelist_nvidia_powerd(&self, state: bool) -> Result<()>;
 }

@@ -1,47 +1,94 @@
-use std::{
-    collections::{BTreeMap, HashMap},
-    sync::{Arc, OnceLock},
-};
+use std::{collections::HashMap, sync::Arc};
+
+use arc_swap::ArcSwapOption;
 
 use cardwire_core::{
     gpu::env::{EnvType, gpu_env},
     modes::types::Modes,
 };
 use futures::{StreamExt, stream};
-use log::warn;
-use zbus::{OwnedVariant, Str, Variant, interface, object_server::SignalEmitter};
+use log::{info, warn};
+use tokio::sync::Mutex;
+use zbus::{Connection, OwnedVariant, Str, Variant, interface, object_server::SignalEmitter};
 
-use crate::{
-    interface::{DaemonContext, GpuInterface},
-    manager::DaemonManager,
-};
+use crate::interface::{DaemonContext, GpuInterface};
+
+const SWITCHEROO_NAME: &str = "net.hadess.SwitcherooControl";
+const SWITCHEROO_PATH: &str = "/net/hadess/SwitcherooControl";
 
 #[derive(Clone)]
 pub struct SwitcherooInterface {
-    pub signal_emitter: Arc<OnceLock<SignalEmitter<'static>>>,
+    connection: Arc<Mutex<Option<Connection>>>,
+    signal_emitter: Arc<ArcSwapOption<SignalEmitter<'static>>>,
     pub daemon: Arc<DaemonContext>,
 }
 impl SwitcherooInterface {
     pub fn build(daemon: Arc<DaemonContext>) -> Self {
         Self {
-            signal_emitter: Arc::new(OnceLock::new()),
+            connection: Arc::default(),
+            signal_emitter: Arc::default(),
             daemon,
         }
     }
 
+    pub async fn start(&self) -> anyhow::Result<()> {
+        let mut dbus = self.connection.lock().await;
+        if dbus.is_some() {
+            return Ok(());
+        }
+        let conn = zbus::connection::Builder::system()
+            .name(SWITCHEROO_NAME)
+            .serve_at(SWITCHEROO_PATH, self.clone())
+            .replace_existing_names(true)
+            .build()
+            .await?;
+
+        match conn
+            .object_server()
+            .interface::<_, SwitcherooInterface>(SWITCHEROO_PATH)
+            .await
+        {
+            Ok(iface_ref) => self
+                .signal_emitter
+                .store(Some(Arc::new(iface_ref.signal_emitter().to_owned()))),
+            Err(e) => warn!("[DAEMON] Failed to get the Switcheroo shim interface ({e})d"),
+        }
+
+        *dbus = Some(conn);
+        info!("[DAEMON] Switcheroo DBus shim started successfully");
+        Ok(())
+    }
+
+    pub async fn stop(&self) -> anyhow::Result<()> {
+        let mut dbus = self.connection.lock().await;
+        let Some(conn) = dbus.take() else {
+            return Ok(());
+        };
+        self.signal_emitter.store(None);
+        if let Err(e) = conn
+            .object_server()
+            .remove::<SwitcherooInterface, _>(SWITCHEROO_PATH)
+            .await
+        {
+            warn!("[DAEMON] Failed to remove the Switcheroo shim interface: {e}");
+        }
+        conn.release_name(SWITCHEROO_NAME).await?;
+        conn.graceful_shutdown().await;
+        info!("[DAEMON] Switcheroo DBus shim stopped");
+        Ok(())
+    }
+
     /// Emit a PropertiesChanged signal on gpu change
     pub async fn emit_gpu_list_changed(&self) {
-        let Some(emitter) = &self.signal_emitter.get() else {
+        let Some(emitter) = self.signal_emitter.load_full() else {
             return;
         };
 
         let (has_dual_gpu, num_gpus, gpus) = {
-            let gpu_list = self.daemon.gpu_list.read().await;
-            let mode = self.daemon.mode_state.read().await.mode();
             (
-                Self::internal_has_dual_gpus(&gpu_list, mode).await,
-                Self::internal_num_gpus(&gpu_list, mode).await,
-                Self::internal_gpus(&gpu_list, mode).await,
+                self.internal_has_dual_gpus().await,
+                self.internal_num_gpus().await,
+                self.internal_gpus().await,
             )
         };
 
@@ -71,23 +118,20 @@ impl SwitcherooInterface {
     }
 
     /// true if exactly two GPUs are visible, see has_dual_gpu()
-    async fn internal_has_dual_gpus(
-        gpu_list: &BTreeMap<usize, Arc<GpuInterface>>,
-        mode: Modes,
-    ) -> bool {
-        Self::internal_num_gpus(gpu_list, mode).await == 2
+    async fn internal_has_dual_gpus(&self) -> bool {
+        self.internal_num_gpus().await == 2
     }
 
     /// number of visible GPUs, see num_gpus()
-    async fn internal_num_gpus(gpu_list: &BTreeMap<usize, Arc<GpuInterface>>, mode: Modes) -> u32 {
-        Self::internal_gpus(gpu_list, mode).await.len() as u32
+    async fn internal_num_gpus(&self) -> u32 {
+        self.internal_gpus().await.len() as u32
     }
 
     /// Build the GPUs map from a gpu list and a mode, see gpus()
-    async fn internal_gpus(
-        gpu_list: &BTreeMap<usize, Arc<GpuInterface>>,
-        mode: Modes,
-    ) -> Vec<HashMap<&'static str, OwnedVariant>> {
+    async fn internal_gpus(&self) -> Vec<HashMap<&'static str, OwnedVariant>> {
+        let mode = { self.daemon.mode_state.read().await.mode() };
+        let gpu_list = self.daemon.gpu_list.read().await;
+
         let should_keep = async |gpu: &Arc<GpuInterface>| -> bool {
             if gpu.device.is_available() && !gpu.block().await.unwrap_or(true) {
                 return true;
@@ -122,7 +166,7 @@ impl SwitcherooInterface {
                 gpu.id,
                 gpu.device.gpu_vendor(),
                 gpu.device.pci().pci_address(),
-                EnvType::All,
+                self.env_type(),
             );
 
             let env_val = Variant::from(env_vars);
@@ -147,79 +191,36 @@ impl SwitcherooInterface {
         }
         vec
     }
+
+    fn env_type(&self) -> EnvType {
+        let switcheroo_config = self.daemon.config.load().switcheroo.clone();
+        if switcheroo_config.cardwire_envs && switcheroo_config.switcheroo_envs {
+            EnvType::All
+        } else if switcheroo_config.cardwire_envs && !switcheroo_config.switcheroo_envs {
+            EnvType::Cardwire
+        } else if !switcheroo_config.cardwire_envs && switcheroo_config.switcheroo_envs {
+            EnvType::Switcheroo
+        } else {
+            // If they are both false we stil give All, if the user does not want ENVs at all they can just disable switcheroo
+            EnvType::All
+        }
+    }
 }
 
 #[interface(name = "net.hadess.SwitcherooControl")]
 impl SwitcherooInterface {
     #[zbus(property, name = "HasDualGpu")]
     pub async fn has_dual_gpu(&self) -> bool {
-        let gpu_list = self.daemon.gpu_list.read().await;
-        let mode = self.daemon.mode_state.read().await.mode();
-        Self::internal_has_dual_gpus(&gpu_list, mode).await
+        self.internal_has_dual_gpus().await
     }
 
     #[zbus(property, name = "NumGPUs")]
     pub async fn num_gpus(&self) -> u32 {
-        let gpu_list = self.daemon.gpu_list.read().await;
-        let mode = self.daemon.mode_state.read().await.mode();
-        Self::internal_num_gpus(&gpu_list, mode).await
+        self.internal_num_gpus().await
     }
 
     #[zbus(property, name = "GPUs")]
     pub async fn gpus(&self) -> Vec<HashMap<&'static str, OwnedVariant>> {
-        let gpu_list = self.daemon.gpu_list.read().await;
-        let mode = self.daemon.mode_state.read().await.mode();
-        Self::internal_gpus(&gpu_list, mode).await
+        self.internal_gpus().await
     }
-}
-
-pub async fn spawn_switcheroo_dbus(daemon: &DaemonManager) -> anyhow::Result<()> {
-    let _conn = match async {
-        let conn_builder = zbus::connection::Builder::system();
-        conn_builder
-            .name("net.hadess.SwitcherooControl")
-            .serve_at(
-                "/net/hadess/SwitcherooControl",
-                daemon.interfaces().switcheroo_interface.clone(),
-            )
-            .replace_existing_names(true)
-            .build()
-            .await
-    }
-    .await
-    {
-        Ok(connection) => {
-            log::info!("[DAEMON] Switcheroo DBus shim started successfully");
-            Some(connection)
-        }
-        Err(e) => {
-            // If the DBus policy blocks it, or Switcheroo is already running,
-            log::warn!("Failed to start Switcheroo D-Bus shim: {}", e);
-            None
-        }
-    };
-
-    // Give the shim its signal emitter so it can notify clients (e.g. gnome) when the GPU list
-    // changes
-    if let Some(switcheroo_conn) = _conn.as_ref() {
-        match switcheroo_conn
-            .object_server()
-            .interface::<_, crate::interface::SwitcherooInterface>("/net/hadess/SwitcherooControl")
-            .await
-        {
-            Ok(switcheroo_ref) => {
-                daemon
-                    .interfaces()
-                    .switcheroo_interface
-                    .signal_emitter
-                    .get_or_init(|| switcheroo_ref.signal_emitter().to_owned());
-            }
-            Err(e) => {
-                log::warn!(
-                    "[DAEMON] Failed to get the Switcheroo shim interface ({e}); GPU change notifications will not be emitted"
-                );
-            }
-        }
-    }
-    Ok(())
 }
