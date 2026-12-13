@@ -52,6 +52,8 @@ pkgs.stdenv.mkDerivation {
     RUSTC_BOOTSTRAP = 1;
     RUST_SRC_PATH = "${toolchain}/lib/rustlib/src/rust/library";
     SOURCE_DATE_EPOCH = toString sourceDate;
+    # Target glibc from ubuntu 24.04 LTS
+    # <https://launchpad.net/ubuntu/noble/+source/glibc>
     GLIBC_TARGET = "2.39";
     ZIG_LOCAL_CACHE_DIR = "./zig-cache";
     ZIG_GLOBAL_CACHE_DIR = "./zig-cache";
