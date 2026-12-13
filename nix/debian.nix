@@ -1,4 +1,10 @@
 # Adapted from <https://tonyfinn.com/blog/arch-packages-with-nix/>
+# Debian build for cardwire using nix.
+# Zig build is used to target a specific glibc, our current distro target is
+# Ubuntu 24.04 LTS (no justification)
+# As it is the case with the arch packaging, we patch the executable
+# to make it use a normal interpreter (eg: /lib/ld-linux-aarch64.so.1)
+# else it would have a nix path
 {
   pkgs,
   toolchain,
@@ -78,7 +84,7 @@ pkgs.stdenv.mkDerivation {
 
     patchelf --set-interpreter "$NIX_FOREIGN_INTERP" --remove-rpath ./target/$NIX_ARCH/release/cardwire
 
-    # nixpkgs' libsqlite3.so has no SONAME, so the NEEDED entry is the dev-only name
+    # nixpkgs' libsqlite3.so has no SONAME
     patchelf --set-interpreter "$NIX_FOREIGN_INTERP" --remove-rpath --replace-needed libsqlite3.so libsqlite3.so.0 ./target/$NIX_ARCH/release/cardwired
 
     patchelf --set-interpreter "$NIX_FOREIGN_INTERP" --remove-rpath ./target/$NIX_ARCH/release/cardwire-gui
