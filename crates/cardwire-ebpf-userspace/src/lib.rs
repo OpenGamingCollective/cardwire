@@ -5,7 +5,7 @@ use std::{fs, path::Path, sync::Arc};
 
 pub use crate::errors::{CardwireEbpfError, CardwireEbpfResult};
 use aya::{
-    Btf, Ebpf, maps::{Array, HashMap, MapError, RingBuf}, programs::{Lsm, TracePoint}
+    Btf, Ebpf, maps::{Array, HashMap, MapError, RingBuf}, programs::{Lsm, TracePoint}, util::KernelVersion
 };
 use aya_log::EbpfLogger;
 use log::{Log, error, info, warn};
@@ -83,14 +83,35 @@ impl EbpfBlocker {
 
         let btf = Btf::from_sys_fs().map_err(CardwireEbpfError::aya)?;
 
-        let lsm_load_list: [&str; 3] = ["file_open", "inode_permission", "inode_getattr"];
+        // known unwrap
+        let current_kernel = KernelVersion::current().unwrap();
+
+        // Pre 7.4 has inode as first argument, while post 7.4 has idmap as the first arg and inode
+        // as second we have to make two separete hooks for now, this is a quick patch
+        // because 7.4 release is in 4 day
+        let inode_perm_hook = if current_kernel >= KernelVersion::new(7, 4, 0) {
+            "inode_permission"
+        } else {
+            "inode_permission_no_idmap"
+        };
+
+        let lsm_load_list: [&str; 3] = ["file_open", inode_perm_hook, "inode_getattr"];
         for entity in lsm_load_list {
             let program: &mut Lsm = ebpf
                 .program_mut(entity)
                 .ok_or_else(|| CardwireEbpfError::missing_lsm(entity))?
                 .try_into()
                 .map_err(CardwireEbpfError::aya)?;
-            program.load(entity, &btf).map_err(CardwireEbpfError::aya)?;
+
+            let hook_name = if entity.contains("inode_permission") {
+                "inode_permission"
+            } else {
+                entity
+            };
+
+            program
+                .load(hook_name, &btf)
+                .map_err(CardwireEbpfError::aya)?;
             program.attach().map_err(CardwireEbpfError::aya)?;
         }
 
