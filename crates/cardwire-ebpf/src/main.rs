@@ -171,6 +171,7 @@ pub fn inode_permission(ctx: LsmContext) -> i32 {
     }
 }
 
+#[inline(always)]
 unsafe fn try_inode_permission(ctx: LsmContext, inode_ptr: *mut inode) -> Result<i32, i32> {
     if inode_ptr.is_null() {
         return ReturnCode::SUCCESS;
