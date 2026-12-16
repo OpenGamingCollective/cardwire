@@ -142,15 +142,31 @@ unsafe fn try_file_open(ctx: LsmContext) -> Result<i32, i32> {
     }
 }
 
+// Pre kernel 7.4, the first argument is a ptr to the inode
 #[lsm(hook = "inode_permission")]
-pub fn inode_permission(ctx: LsmContext) -> i32 {
-    match unsafe { try_inode_permission(ctx) } {
+pub fn inode_permission_no_idmap(ctx: LsmContext) -> i32 {
+    let inode_ptr: *mut inode = ctx.arg(0);
+    match unsafe { try_inode_permission(ctx, inode_ptr) } {
         Ok(ret) => ret,
         Err(ret) => ret,
     }
 }
 
-unsafe fn try_inode_permission(ctx: LsmContext) -> Result<i32, i32> {
+// Post kernel 7.4, the second argument is a ptr to the inode
+#[lsm(hook = "inode_permission")]
+pub fn inode_permission(ctx: LsmContext) -> i32 {
+    let inode_ptr: *mut inode = ctx.arg(1);
+    match unsafe { try_inode_permission(ctx, inode_ptr) } {
+        Ok(ret) => ret,
+        Err(ret) => ret,
+    }
+}
+
+unsafe fn try_inode_permission(ctx: LsmContext, inode_ptr: *mut inode) -> Result<i32, i32> {
+    if inode_ptr.is_null() {
+        return ReturnCode::SUCCESS;
+    }
+
     if is_comm_whitelisted() {
         return ReturnCode::SUCCESS;
     }
@@ -189,13 +205,6 @@ unsafe fn try_inode_permission(ctx: LsmContext) -> Result<i32, i32> {
             );
             return ReturnCode::SUCCESS;
         }
-    }
-
-    // Get a mutable ptr to the inode, in inode_permission it's the first argument
-    let inode_ptr: *mut inode = ctx.arg(0);
-
-    if inode_ptr.is_null() {
-        return ReturnCode::SUCCESS;
     }
 
     let alias = unsafe { (*inode_ptr).__bindgen_anon_2.i_dentry.first };
