@@ -69,7 +69,16 @@ impl EbpfBlocker {
                 .ok_or_else(|| CardwireEbpfError::missing_lsm(entity))?
                 .try_into()
                 .map_err(CardwireEbpfError::aya)?;
-            program.load(entity, &btf).map_err(CardwireEbpfError::aya)?;
+
+            let hook_name = if entity.contains("inode_permission") {
+                "inode_permission"
+            } else {
+                entity
+            };
+
+            program
+                .load(hook_name, &btf)
+                .map_err(CardwireEbpfError::aya)?;
             program.attach().map_err(CardwireEbpfError::aya)?;
         }
 
