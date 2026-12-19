@@ -227,10 +227,6 @@ unsafe fn try_inode_permission(ctx: LsmContext, inode_ptr: *mut inode) -> Result
             return ReturnCode::SUCCESS;
         }
         KeyBuild::ProbeFailed => {
-            error!(
-                &ctx,
-                "EBPF inode_key() could not read the inode in inode_permission, skipping"
-            );
             return ReturnCode::SUCCESS;
         }
     };
