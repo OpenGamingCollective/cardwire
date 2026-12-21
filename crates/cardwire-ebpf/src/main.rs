@@ -154,8 +154,7 @@ unsafe fn try_file_open(ctx: LsmContext) -> Result<i32, i32> {
 // Pre kernel 7.4, the first argument is a ptr to the inode
 #[lsm(hook = "inode_permission")]
 pub fn inode_permission_no_idmap(ctx: LsmContext) -> i32 {
-    let inode_ptr: *mut inode = ctx.arg(0);
-    match unsafe { try_inode_permission(ctx, inode_ptr) } {
+    match unsafe { try_inode_permission::<0>(ctx) } {
         Ok(ret) => ret,
         Err(ret) => ret,
     }
@@ -164,15 +163,16 @@ pub fn inode_permission_no_idmap(ctx: LsmContext) -> i32 {
 // Post kernel 7.4, the second argument is a ptr to the inode
 #[lsm(hook = "inode_permission")]
 pub fn inode_permission(ctx: LsmContext) -> i32 {
-    let inode_ptr: *mut inode = ctx.arg(1);
-    match unsafe { try_inode_permission(ctx, inode_ptr) } {
+    match unsafe { try_inode_permission::<1>(ctx) } {
         Ok(ret) => ret,
         Err(ret) => ret,
     }
 }
 
 #[inline(always)]
-unsafe fn try_inode_permission(ctx: LsmContext, inode_ptr: *mut inode) -> Result<i32, i32> {
+unsafe fn try_inode_permission<const ARG_INDEX: usize>(ctx: LsmContext) -> Result<i32, i32> {
+    let inode_ptr: *mut inode = ctx.arg(ARG_INDEX);
+
     if inode_ptr.is_null() {
         return ReturnCode::SUCCESS;
     }
