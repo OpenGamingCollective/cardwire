@@ -44,7 +44,7 @@ env_logger = "0.11"
 toml = "1.2.3"
 vulkano = { version = "0.35.2", default-features = false }
 khronos-egl = { version = "6.0.0", features = ["dynamic", "1_5"] }
-rusqlite = "0.43.0"
+rusqlite = "0.44.0"
 ashpd = { version = "0.14.3", features = ["global_shortcuts"] }
 libdrm_amdgpu_sys = { version = "0.9.0", default-features = false, features = [
     "dynamic_loading",
