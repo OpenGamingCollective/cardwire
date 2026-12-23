@@ -28,17 +28,17 @@ pub async fn watch_battery_status(
     let mut battery_stream = upower_proxy.receive_on_battery_changed().await;
     // only when setting is enabled
     while let Some(msg) = battery_stream.next().await {
-        let config_lock = config.load();
-        if !config_lock.global_settings.battery_switch.enabled {
+        if !config.load().global_settings.battery_switch.enabled {
             continue;
         }
-        let ac_mode = config_lock.global_settings.battery_switch.ac_mode;
-        let bat_mode = config_lock.global_settings.battery_switch.bat_mode;
-        drop(config_lock);
         if let Ok(state) = msg.get().await {
             info!("battery event detected: {:?}", state);
             // if state => gone to battery
-            let requested = if state { bat_mode } else { ac_mode };
+            let requested = if state {
+                config.load().global_settings.battery_switch.bat_mode
+            } else {
+                config.load().global_settings.battery_switch.ac_mode
+            };
 
             // ignore dbus api error, it might happen on system with multiple gpus trying to switch
             // to hybrid, the daemon will just refuse

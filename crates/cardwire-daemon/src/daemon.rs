@@ -6,7 +6,7 @@ pub mod whitelist;
 
 use anyhow::Result;
 
-use crate::{interface::spawn_switcheroo_dbus, manager::DaemonManager, tasks::watch_power_state};
+use crate::{manager::DaemonManager, tasks::watch_power_state};
 use env_logger::Env;
 use log::info;
 use std::{future::pending, sync::Arc};
@@ -43,8 +43,10 @@ async fn main() -> Result<()> {
         .build()
         .await?;
 
-    if daemon.inner.config.load().switcheroo.enabled {
-        spawn_switcheroo_dbus(&daemon).await?;
+    if daemon.inner.config.load().switcheroo.enabled
+        && let Err(e) = daemon.interfaces().switcheroo_interface.start().await
+    {
+        log::warn!("Failed to start Switcheroo D-Bus shim: {e}");
     }
 
     let object_server: &zbus::ObjectServer = conn.object_server();
