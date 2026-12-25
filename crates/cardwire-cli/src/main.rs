@@ -180,7 +180,7 @@ async fn main() -> anyhow::Result<()> {
                 } else {
                     match client.battery_auto_switch_mode().await {
                         Ok(response) => {
-                            println!("BatteryAutoSwitch: {}", response)
+                            println!("BatteryAutoSwitchMode: {}", response)
                         }
                         Err(e) => handle_error(e),
                     }
