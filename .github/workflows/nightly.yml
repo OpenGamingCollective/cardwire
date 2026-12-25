@@ -1,0 +1,60 @@
+---
+name: Publish Nightly
+on:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: nightly
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  publish-nightly:
+    runs-on: ubuntu-26.04
+    name: publish-nightly
+    permissions:
+      contents: write  # Allows pushing to nightly
+      actions: write  # Allows triggering the release workflow
+    outputs:
+      should_run: ${{ steps.should_run.outputs.should_run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compare main with nightly
+        id: should_run
+        run: |
+          main_sha=$(git rev-parse origin/main)
+          nightly_sha=$(git rev-parse --verify --quiet origin/nightly || echo "none")
+
+          echo "main:    $main_sha"
+          echo "nightly: $nightly_sha"
+
+          if [ "$main_sha" != "$nightly_sha" ]; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_run=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Sync nightly with main
+        id: tag
+        if: steps.should_run.outputs.should_run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |-
+          tag="nightly-$(date -u +%Y-%m-%d)-$(git rev-parse --short HEAD)"
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git push -f "$remote" HEAD:refs/heads/nightly
+          git tag "$tag" HEAD
+          git push "$remote" "refs/tags/$tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Trigger release
+        if: steps.should_run.outputs.should_run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: gh workflow run release.yml --ref "$TAG" --repo "$GITHUB_REPOSITORY"
