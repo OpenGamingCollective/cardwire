@@ -1,7 +1,7 @@
 # cardwire
 A GPU manager for Linux for laptops and multi-GPU desktops, using eBPF LSM hooks.
 
-[![Packaging status](https://repology.amdmi3.ru/badge/vertical-allrepos/cardwire.svg)](https://repology.amdmi3.ru/project/cardwire/versions)
+[![Packaging status](https://repology.org/badge/vertical-allrepos/cardwire.svg)](https://repology.org/project/cardwire/versions)
 
 [![GitHub License](https://img.shields.io/github/license/OpenGamingCollective/cardwire)](https://github.com/OpenGamingCollective/cardwire/blob/main/LICENSE)
 
@@ -14,12 +14,6 @@ Creator and main maintainer: @luytan
 > This project is in early development. Expect bugs and breakage.
 > 
 > Wayland only, X11 is not supported.
-
-## LLM Usage
-I prefer being transparent with it.
-Cardwire had LLM usages in the early code to have some POC.
-It has been since rewritten, if i happen to use AI, i try to mention it.
-For contributors, as said in the llm policy, PRs that contain llm code can be refused
 
 ## Benefits
 - **Instant App Startup:** Prevents applications (like Electron apps or GTK apps) from attempting to initialize the GPU, this eliminates the 3–4 second "hang" typically caused by waiting for a sleeping GPU to power up
@@ -58,6 +52,9 @@ https://extensions.gnome.org/extension/9919/cardwire-gpu-toggle/
 
 KDE Plasmoid:
 https://github.com/Neo-AzTeK/cardwire-plasmoid
+
+Shiftray (asusctl + Cardwire tray app for ASUS laptops):
+https://github.com/sprinterz5/shiftray
 
 ## Discord
 
